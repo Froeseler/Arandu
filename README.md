@@ -1,6 +1,6 @@
 # Arandu
 
-Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.3**.
+Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.4**.
 
 ## Executar
 Python 3.11 ou superior, sem dependências externas para o núcleo.
@@ -20,7 +20,7 @@ Com Ollama instalado e em execução localmente, baixe o modelo se ainda não o 
     python main.py ask "O que é inteligência artificial?" --model qwen --skill general
     python main.py ask "Texto: RCP significa reanimação cardiopulmonar. Qual o significado de RCP?" --model qwen --skill documents
 
-O catálogo inclui Llama (requer instalação de llama3.2:3b), Laya e BGE-M3. Laya segue sem integração funcional. BGE-M3 realiza roteamento semântico opcional; não é um modelo de geração. Skills iniciais são instruções de prompt, não adapters treinados. Não há RAG ou leitura de PDF ainda.
+O catálogo inclui Llama (requer instalação de llama3.2:3b), Laya e BGE-M3. Laya segue sem integração funcional. BGE-M3 realiza roteamento semântico opcional; não é um modelo de geração. Skills iniciais são instruções de prompt, não adapters treinados. RAG lexical local disponível para TXT/Markdown; não há leitura de PDF ainda.
 
 ### Docker (demonstração)
     docker compose run --rm arandu
@@ -36,7 +36,7 @@ O serviço não tem acesso à rede. A inferência Ollama deve ser executada dire
 - config/docs/tests: configuração, decisões e validação.
 
 Veja [arquitetura](docs/ARCHITECTURE.md), [segurança](docs/SECURITY.md) e [instruções para agentes](AGENTS.md).
-Rede distribuída, adapters, treinamento, RAG, GUI e instalador são etapas futuras. Licença ainda não definida.
+Rede distribuída, adapters, treinamento, GUI e instalador são etapas futuras. Licença ainda não definida.
 
 ## Roteamento automático
 O padrão de `ask` passou a ser `--model auto --skill auto` na v0.0.2.
@@ -61,4 +61,20 @@ Se não houver correspondência inequívoca por palavras-chave, o Arandu tenta c
 
 O plano poderá indicar semantic_match, semantic_general, semantic_low_similarity, semantic_ambiguous, semantic_unavailable, semantic_profiles_unavailable ou semantic_error. A skill geral é o fallback, não uma garantia de qualidade. Uma skill manual ou uma correspondência inequívoca pula embeddings. Demo também nunca aciona embeddings.
 
-A seção [semantic] de config/routing.toml controla o uso e os limiares de similaridade (0.55) e margem (0.05), valores heurísticos ainda não calibrados. O batch local inclui a consulta e os perfis declarados, sem persistência pelo Arandu. O servidor recebe keep_alive "0s" para solicitar a liberação do embedding após uso. BGE-M3 e Qwen não precisam ficar carregados simultaneamente. Sem indexação de documentos/RAG ainda.
+A seção [semantic] de config/routing.toml controla o uso e os limiares de similaridade (0.55) e margem (0.05), valores heurísticos ainda não calibrados. O batch local inclui a consulta e os perfis declarados, sem persistência pelo Arandu. O servidor recebe keep_alive "0s" para solicitar a liberação do embedding após uso. BGE-M3 e Qwen não precisam ficar carregados simultaneamente. O roteamento semântico não indexa documentos; para RAG lexical, use os comandos abaixo.
+
+
+## Biblioteca local por skill (v0.0.4)
+O RAG é solicitado explicitamente com `rag`; `ask` normal mantém o comportamento anterior.
+1. Execute `python main.py rag index --skill documents` para criar a pasta de acervo.
+2. Copie arquivos .txt ou .md UTF-8 autorizados para `data/knowledge/documents/`.
+3. Reexecute o comando de indexação após cada alteração.
+
+    python main.py rag index --skill documents
+    python main.py rag search "Qual o significado de RCP?" --skill documents
+    python main.py rag ask "Qual o significado de RCP?" --skill documents --model qwen
+    python main.py rag ask "Qual o significado de RCP?" --skill documents --model demo
+
+O índice SQLite FTS5 (requer Python com FTS5) é reconstruído por skill em `data/index/` e contém texto em claro; nem o acervo nem o índice entram no Git ou no contexto Docker padrão. Não aprova nem anonimiza conteúdo. Não use dados sensíveis sem revisar o ambiente local. Não indexamos PDF, Word, imagens ou OCR nesta versão. Reindexe após alterar ou remover documentos; índices antigos contêm instantâneos do conteúdo. Recriar o índice não garante eliminação forense.
+A recuperação lexical usa palavras normalizadas e BM25; não é busca vetorial BGE-M3. Limites iniciais: 200 arquivos por skill, 2 MiB por arquivo, 32 MiB de entrada total, até 20.000 fragmentos, até seis fontes por pergunta. Nenhum trecho encontrado significa que não será chamada a geração. `rag search` funciona sem Ollama. O RAG é executado no host nesta versão; o Compose não monta data.
+A resposta JSON retorna answer, status e sources com título relativo do arquivo, faixa de linhas e texto. O código rejeita respostas sem referências [F1] ou com IDs desconhecidos, mas `cited_unverified` indica que a relação factual entre resposta e fonte ainda deve ser verificada. A sobreposição lexical não garante relevância e o modelo pode errar ou inventar afirmações. Consulte sempre os trechos recuperados.
