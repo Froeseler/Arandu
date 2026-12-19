@@ -13,7 +13,7 @@ import zipfile
 import zlib
 
 from .catalog import VALID_ID, load_skills
-from .skill_storage import folder, under, paths
+from .skill_storage import folder, under, paths, _legacy_locations
 
 FORMAT = 1
 MAX_PACKAGE = 140 * 1024 * 1024
@@ -156,6 +156,9 @@ def export(root,skill,destination,version="0.1.0",include_knowledge=False):
         raise ValueError("O pacote de destino já existe.")
     # Só arquivos explicitamente permitidos; memória, índices, config ativa e adapters nunca entram.
     sources={name:under(root.resolve(),local/name) for name in FIXED if (local/name).exists()}
+    example=under(root.resolve(),local/"ocr.example.toml")
+    if example.exists():
+        sources["config/ocr.example.toml"]=example
     if include_knowledge:
         source,_=paths(root,skill)
         if source.is_dir():
@@ -248,7 +251,7 @@ def install(root,path,*,trusted=False,expected=None):
         # Não herdar acervo legado com o mesmo ID.
         (staged/"knowledge").mkdir()
         for name,data in payload.items():
-            dest=staged/name
+            dest=staged/("ocr.example.toml" if name=="config/ocr.example.toml" else name)
             dest.parent.mkdir(parents=True,exist_ok=True)
             dest.write_bytes(data)
         (staged/".package.json").write_text(json.dumps({**meta,"sha256":digest},ensure_ascii=False),encoding="utf-8")
@@ -274,6 +277,8 @@ def set_active(root,skill,active):
     marker=under(root.resolve(),local/".disabled")
     if active:
         marker.unlink(missing_ok=True)
+        for legacy in _legacy_locations(root.resolve(),skill,local)[1:]:
+            under(root.resolve(),legacy/".disabled").unlink(missing_ok=True)
     else:
         marker.touch(exist_ok=True)
     return {"skill":skill,"enabled":active}

@@ -1,7 +1,7 @@
 """Memória local, explícita, removível e independente por skill."""
 from contextlib import contextmanager, closing
 import sqlite3
-from .skill_storage import folder, under
+from .skill_storage import memory_path
 from .routing import tokens
 
 MAX_ENTRIES = 1000
@@ -10,8 +10,7 @@ MAX_RECALL = 3
 STOP = set("a o as os de da do das dos em e com por para que qual quais como um uma se no na nos nas ao aos sobre me explique fale analise informe significado quero gostaria".split())
 
 def path_for(root, skill):
-    local = folder(root, skill)
-    return under(root.resolve(),local/"memory"/"memory.sqlite3") if local else None
+    return memory_path(root,skill)
 
 @contextmanager
 def _connect(path, write=False):
