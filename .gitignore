@@ -32,3 +32,7 @@ skills/**/.migration-*/
 skills/installed/
 skills/**/.disabled
 .arandu-export-*
+# Layout compacto: estado local e configuração ativa.
+skills/**/state/
+skills/**/ocr.toml
+skills/**/.compact

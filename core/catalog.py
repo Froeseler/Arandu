@@ -29,6 +29,11 @@ def _items(root: Path, *, skills=False):
     manifests = []
     for directory, folders, files in os.walk(root, followlinks=False):
         folders[:] = sorted(f for f in folders if not f.startswith(".") and not (Path(directory)/f).is_symlink())
+        if skills and Path(directory)==root/"specialists":
+            # Após a compactação, não interpretar dados órfãos das duas skills internas como novas skills.
+            folders[:] = [f for f in folders if not (f in ("documents","general")
+                and (root/f/"manifest.toml").is_file()
+                and not (Path(directory)/f/"manifest.toml").exists())]
         if "manifest.toml" in files:
             manifests.append(Path(directory)/"manifest.toml")
             if skills:
@@ -64,7 +69,9 @@ def load_skills(root: Path, *, include_disabled=False):
     skills = {}
     disabled = set()
     for item, folder in _items(root, skills=True):
-        if (folder/".disabled").exists():
+        old_marker=root.resolve()/"specialists"/item["id"]/".disabled"
+        if (folder/".disabled").exists() or (item["id"] in ("documents","general")
+                and folder==root.resolve()/item["id"] and not (folder/".compact").exists() and old_marker.exists()):
             disabled.add(item["id"])
         permissions = item.get("permissions", [])
         if not isinstance(permissions, list) or not all(isinstance(p, str) for p in permissions):

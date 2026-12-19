@@ -4,9 +4,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DIRECTORIES = (
     "core", "models/llama", "models/laya", "models/qwen", "models/bge-m3",
-    "models/demo", "skills/interfaces", "skills/security",
-    "skills/specialists/general", "skills/specialists/documents",
-    "skills/knowledge", "skills/training", "skills/compute", "skills/tools",
+    "models/demo", "skills/general", "skills/documents",
     "native", "data", "shared", "config", "docs", "tests",
 )
 FILES = (
@@ -19,8 +17,8 @@ FILES = (
     "models/demo/manifest.toml", "models/llama/manifest.toml",
     "models/laya/manifest.toml", "models/qwen/manifest.toml",
     "models/bge-m3/manifest.toml",
-    "skills/specialists/general/manifest.toml", "skills/specialists/general/SKILL.md",
-    "skills/specialists/documents/manifest.toml", "skills/specialists/documents/SKILL.md",
+    "skills/general/manifest.toml", "skills/general/SKILL.md",
+    "skills/documents/manifest.toml", "skills/documents/SKILL.md",
 )
 def main():
     for name in DIRECTORIES:

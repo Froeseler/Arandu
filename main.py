@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 from core import __version__
 from core.orchestrator import Orchestrator
+from core.catalog import load_skills
 from core.knowledge import rebuild, retrieve, knowledge_paths, index_status, pdf_diagnostics, lookup_terms
 from core.rag import answer, sources_for
 from core import hybrid, memory, skill_storage, skill_package
@@ -26,7 +27,7 @@ def main(argv=None):
             command.add_argument("--explain", action="store_true", help="Exibir metadados do plano em stderr")
     skills = sub.add_parser("skill", help="Recursos locais da skill")
     skills_sub = skills.add_subparsers(dest="skill_command", required=True)
-    for action in ("resources","migrate","enable","disable","uninstall","export","create"):
+    for action in ("resources","migrate","compact","enable","disable","uninstall","export","create"):
         command = skills_sub.add_parser(action)
         command.add_argument("--skill", required=True)
         if action=="create":
@@ -81,7 +82,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         root = Path(__file__).resolve().parent
-        if args.command=="skill" and args.skill_command not in ("resources","migrate"):
+        if args.command=="skill" and args.skill_command not in ("resources","migrate","compact"):
             action=args.skill_command
             if action=="list":
                 result=skill_package.list_local(root)
@@ -98,6 +99,12 @@ def main(argv=None):
             else:
                 result=skill_package.set_active(root,args.skill,action=="enable")
             print(json.dumps(result,ensure_ascii=False,indent=2))
+            return 0
+        if args.command=="skill" and args.skill_command=="compact":
+            target=load_skills(root/"skills",include_disabled=True).get(args.skill)
+            if not target or target.permissions:
+                raise PermissionError("Skill não encontrada ou não autorizada.")
+            print(json.dumps(skill_storage.compact(root,args.skill),ensure_ascii=False,indent=2))
             return 0
         app = Orchestrator(root)
         if args.command == "catalog":

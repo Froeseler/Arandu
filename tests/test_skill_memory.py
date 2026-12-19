@@ -17,16 +17,16 @@ class SkillMemoryTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root=Path(tmp.name)
         for name in ("models","skills","config"):
-            shutil.copytree(ROOT/name,self.root/name,ignore=shutil.ignore_patterns("memory","index","knowledge","resources",".migration-*"))
+            shutil.copytree(ROOT/name,self.root/name,ignore=shutil.ignore_patterns("memory","index","knowledge","resources","state",".migration-*"))
         self.backend=Mock()
         self.backend.generate.return_value="Resposta [F1]"
         self.app=Orchestrator(self.root,{"ollama":self.backend,"demo":Mock()})
 
     def test_storage_layout(self):
         docs,index=knowledge_paths(self.root,"documents")
-        self.assertEqual(docs,self.root/"skills/specialists/documents/knowledge")
-        self.assertEqual(index,self.root/"skills/specialists/documents/index/knowledge.sqlite3")
-        self.assertEqual(memory.path_for(self.root,"documents"),docs.parent/"memory/memory.sqlite3")
+        self.assertEqual(docs,self.root/"skills/documents/knowledge")
+        self.assertEqual(index,self.root/"skills/documents/state/knowledge.sqlite3")
+        self.assertEqual(memory.path_for(self.root,"documents"),docs.parent/"state/memory.sqlite3")
 
     def test_recall_isolation_and_persistence(self):
         self.assertFalse(memory.status(self.root,"documents")["enabled"])
@@ -79,7 +79,7 @@ class SkillMemoryTests(unittest.TestCase):
 
     def test_legacy_migration_preserves_source_and_rebuilds(self):
         old=self.root/"data/knowledge/documents"
-        old.mkdir(parents=True)
+        old.mkdir(parents=True,exist_ok=True)
         (old/"a.txt").write_text("material anterior",encoding="utf8")
         self.assertEqual(knowledge_paths(self.root,"documents")[0],old)
         self.assertTrue(retrieve(self.root,"documents","material"))
@@ -103,16 +103,16 @@ class SkillMemoryTests(unittest.TestCase):
     def test_ocr_override(self):
         default=self.root/"config/ocr.toml"
         default.write_text('enabled = true\nlanguage = "eng"\ndpi=200\n')
-        specific=self.root/"skills/specialists/documents/config/ocr.toml"
+        specific=self.root/"skills/documents/ocr.toml"
         specific.parent.mkdir(exist_ok=True)
         specific.write_text('enabled = false\n')
         self.assertFalse(ocr.settings(self.root,"documents").enabled)
         self.assertTrue(ocr.settings(self.root,"general").enabled)
 
     def test_symlink_blocked(self):
-        local=self.root/"skills/specialists/documents"
+        local=self.root/"skills/documents"
         try:
-            (local/"memory").symlink_to(self.root/"other",target_is_directory=True)
+            (local/"state").symlink_to(self.root/"other",target_is_directory=True)
         except OSError:
             self.skipTest("Links simbólicos indisponíveis.")
         with self.assertRaises(ValueError):
@@ -124,3 +124,52 @@ class SkillMemoryTests(unittest.TestCase):
         b=memory.add(self.root,"documents","nota")
         self.assertEqual(a["id"],b["id"])
         self.assertFalse(b["created"])
+
+    def test_upgrade_from_old_builtin_path(self):
+        new=self.root/"skills/documents"
+        old=self.root/"skills/specialists/documents"
+        old.mkdir(parents=True,exist_ok=True)
+        memory.set_enabled(self.root,"documents",True)
+        memory.add(self.root,"documents","memória preservada")
+        (old/"memory").mkdir()
+        (new/"state/memory.sqlite3").rename(old/"memory/memory.sqlite3")
+        (old/"knowledge").mkdir()
+        (old/"knowledge/manual.txt").write_text("material legado",encoding="utf8")
+        (old/"knowledge/manifest.toml").write_text("invalid = true")
+        (old/"config").mkdir(exist_ok=True)
+        (old/"config/ocr.toml").write_text('enabled=false\nlanguage="eng"')
+        (old/"resources").mkdir()
+        (old/"resources/note.txt").write_text("privado")
+        (old/".disabled").touch()
+        self.assertNotIn("documents", load_skills(self.root/"skills"))
+        self.assertEqual(knowledge_paths(self.root,"documents")[0],old/"knowledge")
+        self.assertEqual(memory.entries(self.root,"documents")[0]["text"],"memória preservada")
+        self.assertEqual(ocr.settings(self.root,"documents").language,"eng")
+        result=skill_storage.compact(self.root,"documents")
+        self.assertEqual(set(result["copied"]),{"knowledge","memory","ocr","resources"})
+        self.assertNotIn("documents",load_skills(self.root/"skills"))
+        self.assertEqual(knowledge_paths(self.root,"documents")[0],new/"knowledge")
+        self.assertEqual(memory.path_for(self.root,"documents"),new/"state/memory.sqlite3")
+        self.assertEqual(memory.entries(self.root,"documents")[0]["text"],"memória preservada")
+        self.assertTrue((old/"memory/memory.sqlite3").exists())
+        self.assertTrue(retrieve(self.root,"documents","material"))
+        memory.clear(self.root,"documents")
+        self.assertEqual(memory.entries(self.root,"documents"),[])
+        self.assertTrue(skill_storage.compact(self.root,"documents")["already_compact"])
+        from core.skill_package import set_active
+        set_active(self.root,"documents",True)
+        self.assertIn("documents",load_skills(self.root/"skills"))
+
+    def test_compact_old_index_in_installed_skill(self):
+        folder=self.root/"skills/installed/local"
+        folder.mkdir(parents=True)
+        (folder/"manifest.toml").write_text('schema_version=1\nid="local"\ntitle="Local"\npermissions=[]')
+        (folder/"SKILL.md").write_text("Local")
+        (folder/"knowledge").mkdir()
+        (folder/"knowledge/a.txt").write_text("texto local")
+        (folder/"index").mkdir()
+        (folder/"index/knowledge.sqlite3").touch()
+        self.assertEqual(knowledge_paths(self.root,"local")[1],folder/"index/knowledge.sqlite3")
+        skill_storage.compact(self.root,"local")
+        self.assertEqual(knowledge_paths(self.root,"local")[1],folder/"state/knowledge.sqlite3")
+        self.assertTrue(retrieve(self.root,"local","texto"))

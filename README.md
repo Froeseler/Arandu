@@ -1,6 +1,6 @@
 # Arandu
 
-Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.12**.
+Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.13**.
 
 ## Executar
 Python 3.11 ou superior e uv. A instalação padrão inclui pypdf e utiliza uv.lock.
@@ -165,7 +165,8 @@ O modo híbrido usa busca exata linear sobre vetores float32, com até 20.000 fr
 
 O índice vetorial pode conter informação sensível derivada dos documentos. Os arquivos não entram no Git. Após excluir arquivos do acervo, reconstrua ou apague também o índice vetorial obsoleto; isso não garante eliminação forense. Não envie acervo para modelos em nuvem. A referência de cada trecho conserva arquivo, página, linhas e método de extração textual/OCR. API: https://docs.ollama.com/capabilities/embeddings.
 
-## Skills autocontidas e memória persistente (v0.0.11)
+## Skills autocontidas e memória persistente (v0.0.11 — layout histórico)
+**Atenção:** a v0.0.13 simplificou os caminhos; veja a seção Layout compacto ao final. Os comandos de memória permanecem iguais.
 Cada skill cadastrada passa a ser dona de seus documentos e recursos privados. Exemplo:
 
 ```text
@@ -244,3 +245,34 @@ Compare o SHA-256 informado por um canal confiável, opcionalmente passando --sh
     uv run --locked python main.py skill uninstall --skill primeiros-socorros --yes
 
 Desativar exclui a skill do catálogo ativo, sem tocar na memória e nos documentos; a skill general obrigatória não pode ser desativada pelo CLI. Desinstalar uma skill gerenciada move a pasta inteira para data/retired_skills/<id>-.../<id>, preservando os dados locais; não apaga permanentemente. Não desinstala skills internas. Não há atualização automática, sobrescrita, restauração automática do arquivo arquivado, marketplace, assinatura digital, execução de código externo, QLoRA ou avaliação semântica nesta etapa. Para restaurar um arquivo arquivado, preserve a pasta e faça a restauração manual somente após verificar que o ID está livre. O Docker ainda é uma demonstração isolada; skills instaladas e marcadores de desativação locais não entram na imagem.
+
+## Layout compacto das skills (v0.0.13)
+Nova estrutura das skills internas:
+
+```text
+skills/
+├── documents/
+│   ├── manifest.toml
+│   ├── SKILL.md
+│   ├── ocr.example.toml
+│   ├── ocr.toml        # opcional, configuração local
+│   ├── knowledge/      # documentos
+│   └── state/          # memória e índices SQLite separados
+├── general/
+│   └── ...
+└── installed/          # skills locais criadas e importadas
+```
+
+As pastas knowledge/ e state/ são criadas conforme necessário. state/ contém memory.sqlite3, knowledge.sqlite3 e knowledge.vectors.sqlite3, arquivos distintos para manter gerenciamento independente. resources/ continua opcional, não é criada automaticamente. As categorias vazias antigas foram removidas do repositório, mas categorias que contêm skills ou dados próprios não são apagadas pelo programa. O modelo-base e os motores de execução permanecem comuns.
+
+Ao atualizar do layout anterior, git pull move arquivos rastreados, mas não move os documentos, índices e memórias ignorados pelo Git. A aplicação reconhece recursos antigos em skills/specialists/documents/ e skills/specialists/general/ e, para skills locais, seus antigos index/, memory/ e config/. O acervo antigo data/knowledge/<id>/ continua como alternativa. Para consolidar, encerre outras instâncias do Arandu e execute:
+
+    uv run --locked python main.py skill resources --skill documents
+    uv run --locked python main.py skill compact --skill documents
+    uv run --locked python main.py skill resources --skill documents
+    uv run --locked python main.py rag index --skill documents
+    uv run --locked python main.py rag embed --skill documents
+
+Repita para general e outras skills, se necessário. compact copia documentos, configuração OCR privada e recursos auxiliares do diretório antigo quando não existe destino, usa backup SQLite para memória e conserva os originais. Índices são reconstruídos, não copiados. Se ambas as pastas já contiverem dados, a nova tem prioridade e não se fundem nem se sobrescrevem arquivos. Depois de compactar, o marcador .compact impede reativação automática de estado legado. Compare os dados e exclua cópias antigas manualmente somente após confirmação. A compactação é repetível e não é uma transação única entre todos os arquivos; se interrompida, execute novamente. Não grave dados em duas instâncias durante a migração.
+
+Para configurar OCR por skill, copie ocr.example.toml para ocr.toml diretamente dentro dela. A configuração global continua padrão se não existir específica. O formato do pacote .arandu permanece 1: o exemplo OCR ainda é serializado como config/ocr.example.toml no ZIP, e é instalado como ocr.example.toml no layout compacto. As memórias, índices, estado e OCR privado continuam fora do pacote e por padrão do Git/Docker. Não há assinatura digital ainda.

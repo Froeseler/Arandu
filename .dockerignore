@@ -25,3 +25,6 @@ skills/**/config/ocr.toml
 skills/installed
 skills/**/.disabled
 **/.arandu-export-*
+**/state
+skills/**/ocr.toml
+skills/**/.compact

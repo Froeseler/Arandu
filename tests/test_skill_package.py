@@ -23,8 +23,8 @@ class PackageTests(unittest.TestCase):
         self.target=self.root/"target"
         for root in (self.source,self.target):
             for name in ("models","skills","config"):
-                shutil.copytree(ROOT/name,root/name,ignore=shutil.ignore_patterns("memory","index","knowledge","resources","installed",".disabled"))
-        self.skill=self.source/"skills/specialists/sample"
+                shutil.copytree(ROOT/name,root/name,ignore=shutil.ignore_patterns("memory","index","knowledge","resources","state","installed",".disabled"))
+        self.skill=self.source/"skills/sample"
         self.skill.mkdir()
         (self.skill/"manifest.toml").write_text('schema_version=1\nid="sample"\ntitle="Sample"\npermissions=[]\nkeywords=["teste"]\n',encoding="utf8")
         (self.skill/"SKILL.md").write_text("Instruções sintéticas de teste.",encoding="utf8")
@@ -93,7 +93,7 @@ class PackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             package.uninstall(self.target,"sample")
         result=package.uninstall(self.target,"sample",confirmed=True)
-        self.assertTrue((Path(result["archive"])/"memory/memory.sqlite3").exists())
+        self.assertTrue((Path(result["archive"])/"state/memory.sqlite3").exists())
         self.assertNotIn("sample",load_skills(self.target/"skills"))
         with self.assertRaises(ValueError):
             package.uninstall(self.target,"documents",confirmed=True)
@@ -149,6 +149,16 @@ class PackageTests(unittest.TestCase):
             package.create(self.target,"new-skill","Outra")
         result=package.uninstall(self.target,"new-skill",confirmed=True)
         self.assertTrue(Path(result["archive"]).is_dir())
+
+    def test_compact_example_preserves_package_wire_format(self):
+        (self.skill/"ocr.example.toml").write_text("enabled=false")
+        package.export(self.source,"sample",self.file)
+        with zipfile.ZipFile(self.file) as archive:
+            self.assertIn("config/ocr.example.toml",archive.namelist())
+        package.install(self.target,self.file,trusted=True)
+        installed=self.target/"skills/installed/sample"
+        self.assertTrue((installed/"ocr.example.toml").is_file())
+        self.assertFalse((installed/"config").exists())
 
     def test_no_overwrite_output(self):
         self.file.write_bytes(b"original")
