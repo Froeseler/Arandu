@@ -1,9 +1,13 @@
 [project]
 name = "arandu"
-version = "0.0.8"
+version = "0.0.9"
 description = "Ecossistema modular de inteligência artificial local"
 requires-python = ">=3.11"
-dependencies = ["pypdf>=6.21.4,<7"]
+dependencies = [
+    "pillow>=11,<13",
+    "pypdf>=6.21.4,<7",
+    "pypdfium2>=4,<6",
+]
 
 [project.optional-dependencies]
 pdf = [] # Compatibilidade com uv sync --extra pdf das versões anteriores.

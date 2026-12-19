@@ -1,6 +1,6 @@
 # Arandu
 
-Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.8**.
+Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.9**.
 
 ## Executar
 Python 3.11 ou superior e uv. A instalação padrão inclui pypdf e utiliza uv.lock.
@@ -77,7 +77,7 @@ O RAG é solicitado explicitamente com `rag`; `ask` normal mantém o comportamen
     uv run --locked python main.py rag ask "Qual o significado de RCP?" --skill documents --model qwen
     uv run --locked python main.py rag ask "Qual o significado de RCP?" --skill documents --model demo
 
-O índice SQLite FTS5 (requer Python com FTS5) é reconstruído por skill em `data/index/` e contém texto em claro; nem o acervo nem o índice entram no Git ou no contexto Docker padrão. Não aprova nem anonimiza conteúdo. Não use dados sensíveis sem revisar o ambiente local. PDF textual é suportado a partir da v0.0.6; Word, imagens e OCR ainda não. Na v0.0.5 a próxima consulta atualiza documentos alterados ou removidos; enquanto não houver consulta ou indexação, índices antigos contêm instantâneos do conteúdo. Recriar o índice não garante eliminação forense.
+O índice SQLite FTS5 (requer Python com FTS5) é reconstruído por skill em `data/index/` e contém texto em claro; nem o acervo nem o índice entram no Git ou no contexto Docker padrão. Não aprova nem anonimiza conteúdo. Não use dados sensíveis sem revisar o ambiente local. PDF textual é suportado a partir da v0.0.6; OCR opcional de PDFs digitalizados a partir da v0.0.9; Word e imagens avulsas ainda não. Na v0.0.5 a próxima consulta atualiza documentos alterados ou removidos; enquanto não houver consulta ou indexação, índices antigos contêm instantâneos do conteúdo. Recriar o índice não garante eliminação forense.
 A recuperação lexical usa palavras normalizadas e BM25; não é busca vetorial BGE-M3. Limites iniciais: 200 arquivos por skill, 2 MiB por TXT/Markdown, 32 MiB por PDF, 128 MiB de entrada total e 32 MiB de texto extraído total, até 20.000 fragmentos, até seis fontes por pergunta. Nenhum trecho encontrado significa que não será chamada a geração. `rag search` funciona sem Ollama. O RAG é executado no host nesta versão; o Compose não monta data.
 A resposta JSON retorna answer, status e sources com título relativo do arquivo, faixa de linhas e texto. O código rejeita respostas sem referências [F1] ou com IDs desconhecidos, mas `cited_unverified` indica que a relação factual entre resposta e fonte ainda deve ser verificada. A sobreposição lexical não garante relevância e o modelo pode errar ou inventar afirmações. Consulte sempre os trechos recuperados.
 
@@ -100,8 +100,8 @@ Copie o PDF autorizado para `data/knowledge/documents/` e consulte normalmente:
     uv run --locked python main.py rag ask "RCP" --model qwen
     uv run --locked python main.py rag status
 
-As fontes de PDF têm page (página física de 1 em diante, não rótulo impresso) e linhas relativas ao texto extraído daquela página. Fragmentos não atravessam páginas. Em textos simples page é null. O status inclui pdf_summary e pages_without_text. Consultas avisam em stderr quando há páginas sem texto extraído; isso pode indicar digitalização ou simplesmente páginas vazias. OCR não está disponível; PDFs criptografados não são suportados.
-O limite inicial é 2000 páginas por PDF (10.000 no acervo), 32 MiB por PDF e 8 MiB de texto extraído por PDF; arquivos acima de qualquer limite devem ser reduzidos/fragmentados. Não há limite de 300 páginas. Os limites de entrada e de texto extraído não são garantias de memória: o parser pode descomprimir conteúdo antes da verificação. Use somente PDFs confiáveis. Ainda não há sandbox de parser, OCR, reconhecimento de tabelas ou garantia de ordem de leitura; não indexe PDFs externos não confiáveis. Índices anteriores são reconstruídos automaticamente na próxima consulta. Fonte: https://pypdf.readthedocs.io/en/stable/user/extract-text.html.
+As fontes de PDF têm page (página física de 1 em diante, não rótulo impresso) e linhas relativas ao texto extraído daquela página. Fragmentos não atravessam páginas. Em textos simples page é null. O status inclui pdf_summary e pages_without_text. Consultas avisam em stderr quando há páginas sem texto extraído; isso pode indicar digitalização ou simplesmente páginas vazias. Na v0.0.6 OCR ainda não estava disponível; PDFs criptografados não são suportados.
+O limite inicial é 2000 páginas por PDF (10.000 no acervo), 32 MiB por PDF e 8 MiB de texto extraído por PDF; arquivos acima de qualquer limite devem ser reduzidos/fragmentados. Não há limite de 300 páginas. Os limites de entrada e de texto extraído não são garantias de memória: o parser pode descomprimir conteúdo antes da verificação. Use somente PDFs confiáveis. Ainda não há sandbox de parser, reconhecimento de tabelas ou garantia de ordem de leitura; não indexe PDFs externos não confiáveis. Índices anteriores são reconstruídos automaticamente na próxima consulta. Fonte: https://pypdf.readthedocs.io/en/stable/user/extract-text.html.
 
 
 ## Ambiente de desenvolvimento (v0.0.7)
@@ -122,3 +122,27 @@ Consulte uma ou mais siglas diretamente no SQLite, sem LLM:
 
 Para perguntas diretas que correspondam aos padrões de significado de sigla, o retorno é determinístico: acronym_defined, acronym_conflict ou undefined_acronym. Não consulta o Ollama nesses casos; exibe as definições da biblioteca e fontes. Definições iguais após normalização de caixa, acentos e espaços são agrupadas; até oito significados distintos por sigla são exibidos, indicando quando há mais. A falta de definição explícita não prova que a sigla não tenha um significado. Uma pergunta normal de RAG inclui até quatro siglas maiúsculas detectadas na consulta e até duas definições de cada uma no contexto do modelo, além das fontes lexicais.
 O índice schema 4 é reconstruído automaticamente após a atualização. Cada definição guarda o trecho, arquivo, página física (PDF) e linhas extraídas. A extração por padrões é heurística: não interpreta semântica, não reconhece todas as formas, pode confundir rótulos e pode perder definições quebradas em várias linhas ou tabelas. Conflitos de texto não necessariamente são contradições semânticas. Consulte a fonte original, especialmente em aplicações críticas. Não há expansão por conhecimento geral para perguntas diretas reconhecidas.
+
+## Contexto da conversa e OCR (v0.0.9)
+
+Use o chat interativo para selecionar automaticamente uma base local usando a pergunta atual e até quatro perguntas anteriores (em memória, sem salvar conversas):
+
+    uv run --locked python main.py rag chat --model qwen
+    uv run --locked python main.py rag ask "Qual o significado de RCP?" --skill auto --model qwen --context "primeiros socorros emergencia cardiaca"
+
+A seleção compara cobertura lexical de termos nas fontes de cada skill autorizada que possui pasta em data/knowledge/. A pergunta atual tem peso maior; o histórico ajuda a desempatar. Não compara pontuações BM25 entre bases, não usa embeddings de documentos e não tem calibração probabilística. O campo routing explica os candidatos; empates pedem esclarecimento. O modo manual continua disponível. Dentro de uma base, definições conflitantes só são selecionadas com evidência contextual lexical suficiente e única; o glossário ainda mostra os demais significados. O comando /reset limpa o contexto e sair encerra a sessão.
+Para criar bases adicionais, declare uma skill com manifesto schema_version=1, id único, title, permissions=[] e SKILL.md, e coloque seus documentos em data/knowledge/<id>/. As bases documents e general já são cadastradas.
+
+OCR é opcional. Instale Tesseract 5 localmente (veja https://tesseract-ocr.github.io/tessdoc/Installation.html), adicione o executável ao PATH e instale os idiomas português (por) e inglês (eng). Verifique:
+
+    tesseract --version
+    tesseract --list-langs
+    uv sync --locked
+
+Em config/ocr.toml, defina enabled = true, language = "por+eng" e dpi = 200. A alteração da configuração invalida o índice automaticamente. Em seguida:
+
+    uv run --locked python main.py rag index --skill documents
+    uv run --locked python main.py rag status --skill documents
+    uv run --locked python main.py rag ask "Qual o significado de RCP?" --model qwen
+
+A extração mantém o texto original de páginas textuais e usa PDFium/Pillow/Tesseract apenas nas páginas sem texto. A fonte inclui method=text ou method=ocr, página e linhas extraídas; status lista ocr_pages e pages_without_text. O OCR pode errar caracteres, não corrige automaticamente tabelas ou escrita à mão e não processa imagens inseridas em páginas com algum texto. Limites: 100 páginas OCR por acervo, 20 milhões de pixels por página e 60 segundos por chamada Tesseract. Falhas interrompem a atualização, sem reutilizar resultados antigos. Divida acervos digitalizados maiores em bases de skills distintas. Não há garantia de isolamento contra PDF malicioso.

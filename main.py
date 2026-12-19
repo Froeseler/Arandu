@@ -25,15 +25,19 @@ def main(argv=None):
             command.add_argument("--explain", action="store_true", help="Exibir metadados do plano em stderr")
     rag = sub.add_parser("rag", help="Consultar uma biblioteca de conhecimento local")
     rag_sub = rag.add_subparsers(dest="rag_command", required=True)
-    for action in ("index", "status", "search", "ask", "glossary"):
+    for action in ("index", "status", "search", "ask", "glossary", "chat"):
         command = rag_sub.add_parser(action)
-        command.add_argument("--skill", default="documents")
+        command.add_argument("--skill", default="auto" if action == "chat" else "documents")
         if action in ("search", "ask"):
             command.add_argument("prompt", nargs="?")
             command.add_argument("--stdin", action="store_true")
             command.add_argument("--limit", type=int, default=4)
-        if action == "ask":
+        if action in ("ask", "chat"):
             command.add_argument("--model", default="auto")
+        if action == "ask":
+            command.add_argument("--context", default="", help="Contexto anterior da conversa")
+        if action == "chat":
+            command.add_argument("--limit", type=int, default=4)
         if action == "glossary":
             command.add_argument("acronyms", nargs="+", help="Uma a oito siglas")
     args = parser.parse_args(argv)
@@ -47,8 +51,31 @@ def main(argv=None):
                 print(f"skill {skill.id}: {skill.title}")
         elif args.command == "rag":
             skill = app.skills.get(args.skill)
-            if not skill or skill.permissions:
+            if not (args.skill == "auto" and args.rag_command in ("ask", "chat")) and (not skill or skill.permissions):
                 raise PermissionError("Skill não encontrada ou não autorizada para RAG.")
+            if args.rag_command == "chat":
+                history = []
+                print("Chat RAG local. Digite sair ou /reset.")
+                while True:
+                    try:
+                        prompt = input("Você: ").strip()
+                    except (EOFError, KeyboardInterrupt):
+                        break
+                    if prompt.casefold() in ("sair", "/exit"):
+                        break
+                    if prompt == "/reset":
+                        history.clear()
+                        print("Histórico apagado.")
+                        continue
+                    if not prompt:
+                        continue
+                    try:
+                        response = answer(app, prompt, args.model, args.skill, root, args.limit, "\n".join(history)[-8192:])
+                        print(json.dumps(asdict(response), ensure_ascii=False, indent=2))
+                        history = (history + [prompt[-2048:]])[-4:]
+                    except (ValueError, OSError, RuntimeError, PermissionError) as exc:
+                        print(f"Arandu: {exc}", file=sys.stderr)
+                return 0
             if args.rag_command == "index":
                 result = rebuild(root, args.skill)
                 result["directory"] = str(knowledge_paths(root, args.skill)[0])
@@ -63,12 +90,13 @@ def main(argv=None):
                 if args.rag_command == "search":
                     result = sources_for(retrieve(root, args.skill, prompt, args.limit))
                 else:
-                    result = asdict(answer(app, prompt, args.model, args.skill, root, args.limit))
+                    result = asdict(answer(app, prompt, args.model, args.skill, root, args.limit, args.context))
             if args.rag_command in ('search', 'ask', 'glossary'):
-                diagnostics = pdf_diagnostics(root, args.skill)
+                selected = result.get("routing", {}).get("selected") if isinstance(result, dict) and args.skill == "auto" else args.skill
+                diagnostics = pdf_diagnostics(root, selected) if selected else []
                 empty = sum(len(d['pages_without_text']) for d in diagnostics)
                 if empty:
-                    print(f'Arandu: {empty} página(s) PDF sem texto extraível. Consulte rag status; OCR não implementado.', file=sys.stderr)
+                    print(f'Arandu: {empty} página(s) PDF sem texto extraível. Consulte rag status e config/ocr.toml.', file=sys.stderr)
             print(json.dumps(result, ensure_ascii=False, indent=2))
         else:
             if args.stdin == (args.prompt is not None):

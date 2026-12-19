@@ -1,5 +1,5 @@
 """Índice RAG lexical, local e separado por skill. Sem dependências externas."""
-from dataclasses import dataclass
+from dataclasses import dataclass, asdict
 from contextlib import closing
 from pathlib import Path
 import os
@@ -10,6 +10,7 @@ import tempfile
 from .catalog import VALID_ID
 from .routing import tokens
 from .pdf_reader import extract_pdf
+from . import ocr
 from .terminology import extract_definitions, normalize, ACRONYM_RE
 
 MAX_FILES = 200
@@ -20,7 +21,7 @@ MAX_TOTAL_EXTRACTED = 32 * 1024 * 1024
 MAX_TOTAL_PDF_PAGES = 10000
 MAX_CHUNKS = 20000
 CHUNK_CHARS = 1300
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 MAX_DEFINITIONS = 20000
 STOP = set("a o as os de da do das dos em e com por para que qual quais como um uma se no na nos nas ao aos sobre me explique fale analise informe significado".split())
 
@@ -31,6 +32,7 @@ class Passage:
     last_line: int
     text: str
     page: int | None = None
+    method: str = "text"
 
 def _under(root: Path, path: Path) -> Path:
     # Proibir links simbólicos nos componentes abaixo da raiz do projeto.
@@ -53,7 +55,7 @@ def knowledge_paths(root: Path, skill: str):
     return (_under(root, root / "data" / "knowledge" / skill),
             _under(root, root / "data" / "index" / (skill + ".sqlite3")))
 
-def chunk_text(source: str, text: str, page: int | None = None):
+def chunk_text(source: str, text: str, page: int | None = None, method: str = "text"):
     """Agrupar linhas e dividir linhas muito longas sem perder sua referência."""
     buffer = []
     length = 0
@@ -64,7 +66,7 @@ def chunk_text(source: str, text: str, page: int | None = None):
             if buffer and length + len(piece) + 1 > CHUNK_CHARS:
                 content = "\n".join(buffer)
                 if content.strip():
-                    yield Passage(source, first, last, content, page)
+                    yield Passage(source, first, last, content, page, method)
                 buffer, length = [], 0
             if not buffer:
                 first = number
@@ -72,7 +74,7 @@ def chunk_text(source: str, text: str, page: int | None = None):
             length += len(piece) + 1
             last = number
     if buffer and "\n".join(buffer).strip():
-        yield Passage(source, first, last, "\n".join(buffer), page)
+        yield Passage(source, first, last, "\n".join(buffer), page, method)
 
 @dataclass(frozen=True)
 class Document:
@@ -117,7 +119,7 @@ def scan(root: Path, skill: str) -> tuple[list[Document], str]:
             raise ValueError("Arquivo de texto contém dados binários.")
         documents.append(Document(path.relative_to(source_dir).as_posix(), text,
                                   hashlib.sha256(raw).hexdigest()))
-    manifest = json.dumps([(d.source, d.digest) for d in documents], ensure_ascii=True, separators=(",", ":"))
+    manifest = json.dumps([asdict(ocr.settings(root)), [(d.source, d.digest) for d in documents]], ensure_ascii=True, separators=(",", ":"))
     fingerprint = hashlib.sha256(manifest.encode()).hexdigest()
     return documents, fingerprint
 
@@ -140,6 +142,7 @@ def _metadata(index: Path) -> dict | None:
         return None
 
 def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerprint: str) -> dict:
+    config = ocr.settings(root)
     _, index = knowledge_paths(root, skill)
     index.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".arandu-", suffix=".sqlite3", dir=index.parent)
@@ -149,18 +152,31 @@ def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerpri
     pdf_summary = []
     total_pages = 0
     definition_count = 0
+    executable = None
+    ocr_count = 0
     try:
         with closing(sqlite3.connect(temporary)) as db, db:
             db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-            db.execute("CREATE VIRTUAL TABLE passages USING fts5(source UNINDEXED, first_line UNINDEXED, last_line UNINDEXED, page UNINDEXED, body, tokenize='unicode61 remove_diacritics 2')")
+            db.execute("CREATE VIRTUAL TABLE passages USING fts5(source UNINDEXED, first_line UNINDEXED, last_line UNINDEXED, page UNINDEXED, method UNINDEXED, body, tokenize='unicode61 remove_diacritics 2')")
             db.execute("CREATE TABLE index_meta(id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, files INTEGER NOT NULL, passages INTEGER NOT NULL, pdf_summary TEXT NOT NULL, definitions INTEGER NOT NULL)")
-            db.execute("CREATE TABLE terminology(acronym TEXT NOT NULL, expansion TEXT NOT NULL, normalized TEXT NOT NULL, source TEXT NOT NULL, page INTEGER, first_line INTEGER NOT NULL, last_line INTEGER NOT NULL, excerpt TEXT NOT NULL)")
+            db.execute("CREATE TABLE terminology(acronym TEXT NOT NULL, expansion TEXT NOT NULL, normalized TEXT NOT NULL, source TEXT NOT NULL, page INTEGER, first_line INTEGER NOT NULL, last_line INTEGER NOT NULL, excerpt TEXT NOT NULL, method TEXT NOT NULL)")
             db.execute("CREATE INDEX terminology_acronym ON terminology(acronym, normalized)")
             for document in documents:
                 is_pdf = document.pdf_bytes is not None
                 pages = extract_pdf(document.pdf_bytes) if is_pdf else [(None, document.text)]
                 summary = {"source": document.source, "pages": 0, "pages_without_text": []}
+                if config.enabled:
+                    summary["ocr_pages"] = []
                 for page, text in pages:
+                    method = "text"
+                    if is_pdf and not text.strip() and config.enabled:
+                        ocr_count += 1
+                        if ocr_count > ocr.MAX_OCR_PAGES:
+                            raise ValueError("Limite de 100 páginas OCR por acervo excedido; divida em bases menores.")
+                        executable = executable or ocr.engine(config)
+                        text = ocr.recognize(document.pdf_bytes, page, config, executable)
+                        method = "ocr"
+                        summary["ocr_pages"].append(page)
                     extracted += len(text.encode("utf-8"))
                     if extracted > MAX_TOTAL_EXTRACTED:
                         raise ValueError("Limite total de texto extraído excedido.")
@@ -175,14 +191,14 @@ def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerpri
                         definition_count += 1
                         if definition_count > MAX_DEFINITIONS:
                             raise ValueError("Limite de definições de siglas excedido.")
-                        db.execute("INSERT INTO terminology VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                                   (definition.acronym, definition.expansion, normalize(definition.expansion), document.source, page, definition.first_line, definition.last_line, definition.excerpt))
-                    for passage in chunk_text(document.source, text, page):
+                        db.execute("INSERT INTO terminology VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                   (definition.acronym, definition.expansion, normalize(definition.expansion), document.source, page, definition.first_line, definition.last_line, definition.excerpt, method))
+                    for passage in chunk_text(document.source, text, page, method):
                         count += 1
                         if count > MAX_CHUNKS:
                             raise ValueError("Limite de fragmentos excedido")
-                        db.execute("INSERT INTO passages VALUES (?, ?, ?, ?, ?)",
-                                   (passage.source, passage.first_line, passage.last_line, passage.page, passage.text))
+                        db.execute("INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?)",
+                                   (passage.source, passage.first_line, passage.last_line, passage.page, passage.method, passage.text))
                 if is_pdf:
                     pdf_summary.append(summary)
             db.execute("INSERT INTO index_meta VALUES (1, ?, ?, ?, ?, ?)",
@@ -246,8 +262,8 @@ def retrieve(root: Path, skill: str, query: str, limit: int = 4) -> list[Passage
         db.execute("PRAGMA query_only = ON")
         if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
             raise ValueError("Índice incompatível. Reexecute rag index.")
-        rows = db.execute("SELECT source, first_line, last_line, body, page FROM passages WHERE passages MATCH ? ORDER BY bm25(passages), rowid LIMIT ?", (match, limit)).fetchall()
-        return [Passage(str(a), int(b), int(c), str(d), int(e) if e is not None else None) for a,b,c,d,e in rows]
+        rows = db.execute("SELECT source, first_line, last_line, body, page, method FROM passages WHERE passages MATCH ? ORDER BY bm25(passages), rowid LIMIT ?", (match, limit)).fetchall()
+        return [Passage(str(a), int(b), int(c), str(d), int(e) if e is not None else None, str(f)) for a,b,c,d,e,f in rows]
     except sqlite3.Error as exc:
         raise RuntimeError("Não foi possível consultar o índice local. Reexecute rag index.") from exc
     finally:
@@ -271,7 +287,7 @@ def lookup_terms(root: Path, skill: str, acronyms: list[str], *, refresh: bool =
             for acronym in dict.fromkeys(acronyms):
                 count = db.execute("SELECT COUNT(DISTINCT normalized) FROM terminology WHERE acronym=?", (acronym,)).fetchone()[0]
                 # Seleciona uma ocorrência por significado, com ordenação estável.
-                rows = db.execute("""SELECT expansion, source, page, first_line, last_line, excerpt
+                rows = db.execute("""SELECT expansion, source, page, first_line, last_line, excerpt, method
                     FROM terminology WHERE rowid IN (
                       SELECT MIN(rowid) FROM terminology WHERE acronym=? GROUP BY normalized
                     ) ORDER BY normalized LIMIT 8""", (acronym,)).fetchall()
@@ -280,7 +296,7 @@ def lookup_terms(root: Path, skill: str, acronyms: list[str], *, refresh: bool =
                     "distinct_meanings": count, "truncated": count > len(rows),
                     "definitions": [
                         {"expansion": a, "source": b, "page": c, "first_line": d,
-                         "last_line": e, "excerpt": f} for a,b,c,d,e,f in rows
+                         "last_line": e, "excerpt": f, "method": g} for a,b,c,d,e,f,g in rows
                     ],
                 }
     except sqlite3.Error as exc:
