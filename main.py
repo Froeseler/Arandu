@@ -8,6 +8,7 @@ from core import __version__
 from core.orchestrator import Orchestrator
 from core.knowledge import rebuild, retrieve, knowledge_paths, index_status, pdf_diagnostics, lookup_terms
 from core.rag import answer, sources_for
+from core import hybrid
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="arandu", description="Arandu: inteligência local e modular")
@@ -25,13 +26,15 @@ def main(argv=None):
             command.add_argument("--explain", action="store_true", help="Exibir metadados do plano em stderr")
     rag = sub.add_parser("rag", help="Consultar uma biblioteca de conhecimento local")
     rag_sub = rag.add_subparsers(dest="rag_command", required=True)
-    for action in ("index", "status", "search", "ask", "glossary", "chat"):
+    for action in ("index", "status", "search", "ask", "glossary", "chat", "embed"):
         command = rag_sub.add_parser(action)
         command.add_argument("--skill", default="auto" if action == "chat" else "documents")
         if action in ("search", "ask"):
             command.add_argument("prompt", nargs="?")
             command.add_argument("--stdin", action="store_true")
             command.add_argument("--limit", type=int, default=4)
+        if action in ("search", "ask", "chat"):
+            command.add_argument("--retrieval", choices=("lexical", "hybrid"), default="lexical")
         if action in ("ask", "chat"):
             command.add_argument("--model", default="auto")
         if action == "ask":
@@ -70,13 +73,15 @@ def main(argv=None):
                     if not prompt:
                         continue
                     try:
-                        response = answer(app, prompt, args.model, args.skill, root, args.limit, "\n".join(history)[-8192:])
+                        response = answer(app, prompt, args.model, args.skill, root, args.limit, "\n".join(history)[-8192:], args.retrieval)
                         print(json.dumps(asdict(response), ensure_ascii=False, indent=2))
                         history = (history + [prompt[-2048:]])[-4:]
                     except (ValueError, OSError, RuntimeError, PermissionError) as exc:
                         print(f"Arandu: {exc}", file=sys.stderr)
                 return 0
-            if args.rag_command == "index":
+            if args.rag_command == "embed":
+                result = hybrid.build(app, root, args.skill)
+            elif args.rag_command == "index":
                 result = rebuild(root, args.skill)
                 result["directory"] = str(knowledge_paths(root, args.skill)[0])
             elif args.rag_command == "status":
@@ -88,9 +93,13 @@ def main(argv=None):
                     raise ValueError("Informe uma pergunta ou use --stdin, não ambos.")
                 prompt = sys.stdin.read(32769) if args.stdin else args.prompt
                 if args.rag_command == "search":
-                    result = sources_for(retrieve(root, args.skill, prompt, args.limit))
+                    if args.retrieval == "hybrid":
+                        passages, metadata = hybrid.search(app, root, args.skill, prompt, args.limit)
+                        result = {"sources": sources_for(passages), "retrieval": metadata}
+                    else:
+                        result = sources_for(retrieve(root, args.skill, prompt, args.limit))
                 else:
-                    result = asdict(answer(app, prompt, args.model, args.skill, root, args.limit, args.context))
+                    result = asdict(answer(app, prompt, args.model, args.skill, root, args.limit, args.context, args.retrieval))
             if args.rag_command in ('search', 'ask', 'glossary'):
                 selected = result.get("routing", {}).get("selected") if isinstance(result, dict) and args.skill == "auto" else args.skill
                 diagnostics = pdf_diagnostics(root, selected) if selected else []

@@ -16,7 +16,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 class Ollama:
-    def installed_models(self) -> set[str]:
+    def local_catalog(self) -> dict[str, str]:
         # Descoberta envia apenas GET ao loopback, nunca o prompt.
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
         try:
@@ -27,7 +27,7 @@ class Ollama:
             entries = json.loads(raw)["models"]
             if not isinstance(entries, list):
                 raise ValueError("Catálogo inválido")
-            names = set()
+            names = {}
             for entry in entries:
                 if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
                     raise ValueError("Entrada inválida")
@@ -35,20 +35,29 @@ class Ollama:
                 # Excluir indicadores conhecidos de modelos remotos; o servidor
                 # local continua sendo parte da base de confiança.
                 if (entry.get("remote_host") or entry.get("remote_model")
-                        or name.endswith("-cloud") or name.endswith(":cloud")):
+                        or name.lower().endswith(("-cloud", ":cloud"))):
                     continue
-                names.add(name)
+                names[name] = entry.get("digest", "")
             return names
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise RuntimeError("Não foi possível consultar os modelos do Ollama local. P2P desativado.") from exc
 
-    def embed(self, model: str, inputs: list[str]) -> list[list[float]]:
+    def installed_models(self) -> set[str]:
+        return set(self.local_catalog())
+
+    def model_digest(self, model: str) -> str:
+        digest = self.local_catalog().get(model)
+        if not isinstance(digest, str) or not digest:
+            raise RuntimeError("Modelo de embeddings local não instalado ou sem digest.")
+        return digest
+
+    def embed(self, model: str, inputs: list[str], *, keep_alive: str = "0s") -> list[list[float]]:
         if not inputs or len(inputs) > 65 or any(not isinstance(t, str) or not t.strip() for t in inputs):
             raise ValueError("Entradas de embeddings inválidas")
         if model.lower().endswith(("-cloud", ":cloud")):
             raise PermissionError("Embeddings em nuvem desativados.")
         body = json.dumps({"model": model, "input": inputs, "truncate": False,
-                           "keep_alive": "0s"}).encode("utf-8")
+                           "keep_alive": keep_alive}).encode("utf-8")
         req = urllib.request.Request("http://127.0.0.1:11434/api/embed", data=body,
                                      headers={"Content-Type": "application/json"})
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
