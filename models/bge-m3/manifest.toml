@@ -1,0 +1,5 @@
+schema_version = 1
+id = "bge-m3"
+name = "bge-m3"
+kind = "embedding"
+backend = "pending"

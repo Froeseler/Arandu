@@ -1,0 +1,5 @@
+schema_version = 1
+id = "llama"
+name = "llama3.2:3b"
+kind = "llm"
+backend = "ollama"

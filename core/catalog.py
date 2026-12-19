@@ -1,0 +1,67 @@
+"""Catálogos locais: leem dados TOML, nunca importam código de skills."""
+from dataclasses import dataclass
+from pathlib import Path
+import re
+import tomllib
+
+VALID_ID = re.compile(r"[a-z0-9][a-z0-9_-]*")
+
+@dataclass(frozen=True)
+class Model:
+    id: str
+    backend: str
+    kind: str
+    name: str
+
+@dataclass(frozen=True)
+class Skill:
+    id: str
+    title: str
+    instructions: str
+    permissions: tuple[str, ...]
+
+def _items(root: Path):
+    root = root.resolve()
+    for path in sorted(root.rglob("manifest.toml")):
+        if not path.resolve().is_relative_to(root):
+            raise ValueError("Manifesto fora do catálogo")
+        with path.open("rb") as stream:
+            item = tomllib.load(stream)
+        if type(item.get("schema_version")) is not int or item["schema_version"] != 1:
+            raise ValueError(f"Versão de manifesto inválida: {path.name}")
+        identifier = item.get("id")
+        if not isinstance(identifier, str) or not VALID_ID.fullmatch(identifier):
+            raise ValueError("Identificador inválido")
+        yield item, path.parent
+
+def _string(item, field):
+    value = item.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Campo inválido: {field}")
+    return value
+
+def load_models(root: Path):
+    models = {}
+    for item, _ in _items(root):
+        model = Model(item["id"], _string(item, "backend"), _string(item, "kind"), _string(item, "name"))
+        if model.id in models:
+            raise ValueError(f"Modelo duplicado: {model.id}")
+        models[model.id] = model
+    return models
+
+def load_skills(root: Path):
+    skills = {}
+    for item, folder in _items(root):
+        permissions = item.get("permissions", [])
+        if not isinstance(permissions, list) or not all(isinstance(p, str) for p in permissions):
+            raise ValueError("Permissões inválidas")
+        path = folder / "SKILL.md"
+        if not path.resolve().is_relative_to(folder.resolve()):
+            raise ValueError("Instruções fora da skill")
+        if path.stat().st_size > 65536:
+            raise ValueError("Skill muito grande")
+        skill = Skill(item["id"], _string(item, "title"), path.read_text(encoding="utf-8"), tuple(permissions))
+        if skill.id in skills:
+            raise ValueError(f"Skill duplicada: {skill.id}")
+        skills[skill.id] = skill
+    return skills

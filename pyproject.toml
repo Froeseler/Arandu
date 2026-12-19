@@ -1,0 +1,9 @@
+[project]
+name = "arandu"
+version = "0.0.1"
+description = "Ecossistema modular de inteligência artificial local"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.uv]
+package = false

@@ -1,0 +1,5 @@
+schema_version = 1
+id = "qwen"
+name = "qwen2.5:3b"
+kind = "llm"
+backend = "ollama"
