@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 from core import __version__
 from core.orchestrator import Orchestrator
-from core.knowledge import rebuild, retrieve, knowledge_paths
+from core.knowledge import rebuild, retrieve, knowledge_paths, index_status
 from core.rag import answer, sources_for
 
 def main(argv=None):
@@ -25,10 +25,10 @@ def main(argv=None):
             command.add_argument("--explain", action="store_true", help="Exibir metadados do plano em stderr")
     rag = sub.add_parser("rag", help="Consultar uma biblioteca de conhecimento local")
     rag_sub = rag.add_subparsers(dest="rag_command", required=True)
-    for action in ("index", "search", "ask"):
+    for action in ("index", "status", "search", "ask"):
         command = rag_sub.add_parser(action)
         command.add_argument("--skill", default="documents")
-        if action != "index":
+        if action in ("search", "ask"):
             command.add_argument("prompt", nargs="?")
             command.add_argument("--stdin", action="store_true")
             command.add_argument("--limit", type=int, default=4)
@@ -50,6 +50,8 @@ def main(argv=None):
             if args.rag_command == "index":
                 result = rebuild(root, args.skill)
                 result["directory"] = str(knowledge_paths(root, args.skill)[0])
+            elif args.rag_command == "status":
+                result = index_status(root, args.skill)
             else:
                 if args.stdin == (args.prompt is not None):
                     raise ValueError("Informe uma pergunta ou use --stdin, não ambos.")

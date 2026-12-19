@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from contextlib import closing
 from pathlib import Path
 import os
+import hashlib
+import json
 import sqlite3
 import tempfile
 from .catalog import VALID_ID
@@ -13,7 +15,7 @@ MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_TOTAL_BYTES = 32 * 1024 * 1024
 MAX_CHUNKS = 20000
 CHUNK_CHARS = 1300
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 STOP = set("a o as os de da do das dos em e com por para que qual quais como um uma se no na nos nas ao aos sobre me explique fale analise informe significado".split())
 
 @dataclass(frozen=True)
@@ -65,13 +67,20 @@ def chunk_text(source: str, text: str):
     if buffer and "\n".join(buffer).strip():
         yield Passage(source, first, last, "\n".join(buffer))
 
-def rebuild(root: Path, skill: str) -> dict:
-    source_dir, index = knowledge_paths(root, skill)
-    source_dir.mkdir(parents=True, exist_ok=True)
-    index.parent.mkdir(parents=True, exist_ok=True)
-    # Não explorar symlinks, arquivos ocultos, executáveis ou formatos binários.
+@dataclass(frozen=True)
+class Document:
+    source: str
+    text: str
+    digest: str
+
+def scan(root: Path, skill: str) -> tuple[list[Document], str]:
+    """Snapshot limitado do acervo: hash do conteúdo e do caminho relativo."""
+    source_dir, _ = knowledge_paths(root, skill)
     paths = []
-    for directory, folders, files in os.walk(source_dir, followlinks=False):
+    def walk_error(exc):
+        raise exc
+    walker = os.walk(source_dir, followlinks=False, onerror=walk_error) if source_dir.exists() else ()
+    for directory, folders, files in walker:
         folders[:] = sorted(f for f in folders if not f.startswith(".") and not (Path(directory)/f).is_symlink())
         for name in sorted(files):
             path = Path(directory)/name
@@ -79,45 +88,104 @@ def rebuild(root: Path, skill: str) -> dict:
                 paths.append(path)
                 if len(paths) > MAX_FILES:
                     raise ValueError("Limite de 200 arquivos por skill excedido")
+    documents = []
+    total_bytes = 0
+    for path in sorted(paths, key=lambda p: p.relative_to(source_dir).as_posix()):
+        with _under(root.resolve(), path).open("rb") as stream:
+            raw = stream.read(MAX_FILE_BYTES + 1)
+        total_bytes += len(raw)
+        if len(raw) > MAX_FILE_BYTES or total_bytes > MAX_TOTAL_BYTES:
+            raise ValueError("Limite de tamanho do acervo excedido")
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise ValueError("Use arquivos .txt/.md em UTF-8.") from exc
+        if "\x00" in text:
+            raise ValueError("Arquivo de texto contém dados binários.")
+        documents.append(Document(path.relative_to(source_dir).as_posix(), text,
+                                  hashlib.sha256(raw).hexdigest()))
+    manifest = json.dumps([(d.source, d.digest) for d in documents], ensure_ascii=True, separators=(",", ":"))
+    fingerprint = hashlib.sha256(manifest.encode()).hexdigest()
+    return documents, fingerprint
+
+def _metadata(index: Path) -> dict | None:
+    if not index.is_file():
+        return None
+    try:
+        with closing(sqlite3.connect(index.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            db.execute("PRAGMA query_only = ON")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version > SCHEMA_VERSION:
+                raise ValueError("Índice de versão mais recente; atualize o Arandu antes de consultar.")
+            if version != SCHEMA_VERSION:
+                return None
+            row = db.execute("SELECT fingerprint, files, passages FROM index_meta WHERE id=1").fetchone()
+            if row is None:
+                return None
+            return {"fingerprint": row[0], "files": row[1], "passages": row[2]}
+    except sqlite3.Error:
+        return None
+
+def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerprint: str) -> dict:
+    _, index = knowledge_paths(root, skill)
+    index.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".arandu-", suffix=".sqlite3", dir=index.parent)
     os.close(fd)
-    count = total_bytes = 0
+    count = 0
     try:
         with closing(sqlite3.connect(temporary)) as db, db:
-            db.execute("PRAGMA user_version = 1")
+            db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             db.execute("CREATE VIRTUAL TABLE passages USING fts5(source UNINDEXED, first_line UNINDEXED, last_line UNINDEXED, body, tokenize='unicode61 remove_diacritics 2')")
-            for path in paths:
-                with _under(root.resolve(), path).open("rb") as stream:
-                    raw = stream.read(MAX_FILE_BYTES + 1)
-                total_bytes += len(raw)
-                if len(raw) > MAX_FILE_BYTES or total_bytes > MAX_TOTAL_BYTES:
-                    raise ValueError("Limite de tamanho do acervo excedido")
-                try:
-                    text = raw.decode("utf-8-sig")
-                except UnicodeDecodeError as exc:
-                    raise ValueError("Use arquivos .txt/.md em UTF-8.") from exc
-                if "\x00" in text:
-                    raise ValueError("Arquivo de texto contém dados binários.")
-                for passage in chunk_text(path.relative_to(source_dir).as_posix(), text):
+            db.execute("CREATE TABLE index_meta(id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, files INTEGER NOT NULL, passages INTEGER NOT NULL)")
+            for document in documents:
+                for passage in chunk_text(document.source, document.text):
                     count += 1
                     if count > MAX_CHUNKS:
                         raise ValueError("Limite de fragmentos excedido")
                     db.execute("INSERT INTO passages VALUES (?, ?, ?, ?)",
                                (passage.source, passage.first_line, passage.last_line, passage.text))
-        # A conexão precisa estar fechada antes da substituição no Windows.
+            db.execute("INSERT INTO index_meta VALUES (1, ?, ?, ?)", (fingerprint, len(documents), count))
         os.replace(temporary, index)
     except sqlite3.Error as exc:
         raise RuntimeError("Não foi possível criar o índice SQLite/FTS5.") from exc
     finally:
         Path(temporary).unlink(missing_ok=True)
-    return {"skill_id": skill, "files": len(paths), "passages": count}
+    return {"skill_id": skill, "files": len(documents), "passages": count, "index_state": "rebuilt"}
+
+def rebuild(root: Path, skill: str) -> dict:
+    source_dir, index = knowledge_paths(root, skill)
+    source_dir.mkdir(parents=True, exist_ok=True)
+    _metadata(index)  # Não substituir índice de versão futura.
+    return _write_snapshot(root, skill, *scan(root, skill))
+
+def ensure_index(root: Path, skill: str) -> dict:
+    """Cria/atualiza somente o índice solicitado; não usa versões antigas em caso de falha."""
+    source_dir, index = knowledge_paths(root, skill)
+    source_dir.mkdir(parents=True, exist_ok=True)
+    documents, fingerprint = scan(root, skill)
+    previous = _metadata(index)
+    if previous is not None and previous["fingerprint"] == fingerprint:
+        return {"skill_id": skill, "files": previous["files"], "passages": previous["passages"], "index_state": "current"}
+    # Os textos do snapshot são os mesmos que geraram o hash.
+    return _write_snapshot(root, skill, documents, fingerprint)
+
+def index_status(root: Path, skill: str) -> dict:
+    source_dir, index = knowledge_paths(root, skill)
+    documents, fingerprint = scan(root, skill)
+    previous = _metadata(index)
+    if previous is None:
+        state = "missing" if not index.exists() else "needs_rebuild"
+    else:
+        state = "current" if previous["fingerprint"] == fingerprint else "outdated"
+    return {"skill_id": skill, "files": len(documents), "index_state": state,
+            "passages": previous["passages"] if state == "current" else None,
+            "directory": str(source_dir)}
 
 def retrieve(root: Path, skill: str, query: str, limit: int = 4) -> list[Passage]:
     if not query.strip() or len(query) > 32768 or not 1 <= limit <= 6:
         raise ValueError("Consulta ou limite de trechos inválido")
     _, index = knowledge_paths(root, skill)
-    if not index.is_file():
-        raise ValueError("Índice ausente. Execute rag index para esta skill.")
+    ensure_index(root, skill)
     terms = sorted(set(t for t in tokens(query) if t not in STOP and len(t) >= 2))[:32]
     if not terms:
         return []
