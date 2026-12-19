@@ -1,7 +1,9 @@
-"""Coordenação de geração local."""
+"""Plano de execução local e geração explícita."""
 from pathlib import Path
+import tomllib
 from .catalog import load_models, load_skills
 from .runtime import Demo, Ollama
+from .routing import RoutePlan, choose_model, choose_skill
 from .security import authorize
 
 class Orchestrator:
@@ -9,13 +11,53 @@ class Orchestrator:
         self.models = load_models(root / "models")
         self.skills = load_skills(root / "skills")
         self.backends = {"demo": Demo(), "ollama": Ollama()} if backends is None else backends
+        with (root / "config" / "routing.toml").open("rb") as stream:
+            order = tomllib.load(stream).get("model_order")
+        if not isinstance(order, list) or not order or not all(isinstance(i, str) for i in order):
+            raise ValueError("Ordem de modelos inválida")
+        if len(set(order)) != len(order) or any(i not in self.models for i in order):
+            raise ValueError("Ordem de modelos contém IDs inválidos ou repetidos")
+        self.model_order = tuple(order)
 
-    def ask(self, prompt: str, model_id: str, skill_id: str) -> str:
+    def plan(self, prompt: str, model_id: str = "auto", skill_id: str = "auto") -> RoutePlan:
         if not prompt.strip() or len(prompt) > 32768:
             raise ValueError("Informe uma pergunta de até 32768 caracteres.")
-        if model_id not in self.models or skill_id not in self.skills:
-            raise ValueError("Modelo ou skill inexistente. Consulte o catálogo.")
-        model, skill = self.models[model_id], self.skills[skill_id]
+        if skill_id == "auto":
+            skill, skill_reason = choose_skill(prompt, self.skills)
+        elif skill_id in self.skills:
+            skill, skill_reason = self.skills[skill_id], "explicit"
+        else:
+            raise ValueError("Skill inexistente. Consulte o catálogo.")
+        # Bloquear skill sem permissão antes de qualquer descoberta.
+        if skill.permissions:
+            raise PermissionError("Skills com privilégios não são permitidas.")
+        if model_id == "auto":
+            backend = self.backends.get("ollama")
+            if backend is None:
+                raise ValueError("Backend Ollama indisponível. P2P desativado.")
+            model = choose_model(self.models, backend.installed_models(), self.model_order)
+            model_reason = "installed_preference"
+        elif model_id in self.models:
+            model, model_reason = self.models[model_id], "explicit"
+        else:
+            raise ValueError("Modelo inexistente. Consulte o catálogo.")
+        authorize(skill, model)
+        if model.backend not in self.backends:
+            raise ValueError("Backend indisponível")
+        return RoutePlan(model.id, skill.id, skill_reason, model_reason)
+
+    def ask(self, prompt: str, model_id: str = "auto", skill_id: str = "auto") -> str:
+        plan = self.plan(prompt, model_id, skill_id)
+        return self.execute(prompt, plan)
+
+    def execute(self, prompt: str, plan: RoutePlan) -> str:
+        if not prompt.strip() or len(prompt) > 32768:
+            raise ValueError("Informe uma pergunta de até 32768 caracteres.")
+        if plan.destination != "local" or plan.p2p != "disabled":
+            raise PermissionError("Execução remota desativada.")
+        if plan.model_id not in self.models or plan.skill_id not in self.skills:
+            raise ValueError("Modelo ou skill do plano não encontrado.")
+        model, skill = self.models[plan.model_id], self.skills[plan.skill_id]
         authorize(skill, model)
         if model.backend not in self.backends:
             raise ValueError("Backend indisponível")

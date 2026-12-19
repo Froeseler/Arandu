@@ -19,6 +19,7 @@ class Skill:
     title: str
     instructions: str
     permissions: tuple[str, ...]
+    keywords: tuple[str, ...] = ()
 
 def _items(root: Path):
     root = root.resolve()
@@ -55,12 +56,15 @@ def load_skills(root: Path):
         permissions = item.get("permissions", [])
         if not isinstance(permissions, list) or not all(isinstance(p, str) for p in permissions):
             raise ValueError("Permissões inválidas")
+        keywords = item.get("keywords", [])
+        if not isinstance(keywords, list) or not all(isinstance(k, str) and k.strip() for k in keywords):
+            raise ValueError("Palavras-chave inválidas")
         path = folder / "SKILL.md"
         if not path.resolve().is_relative_to(folder.resolve()):
             raise ValueError("Instruções fora da skill")
         if path.stat().st_size > 65536:
             raise ValueError("Skill muito grande")
-        skill = Skill(item["id"], _string(item, "title"), path.read_text(encoding="utf-8"), tuple(permissions))
+        skill = Skill(item["id"], _string(item, "title"), path.read_text(encoding="utf-8"), tuple(permissions), tuple(keywords))
         if skill.id in skills:
             raise ValueError(f"Skill duplicada: {skill.id}")
         skills[skill.id] = skill

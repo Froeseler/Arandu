@@ -11,3 +11,8 @@ Contratos TOML versão 1: modelos exigem id, name, kind e backend; skills exigem
 5. Computação distribuída opt-in; dados sensíveis ficam locais por padrão. TEE/MPC/FHE são linhas de pesquisa, não garantias de privacidade.
 6. Medição e migração seletiva C/C++.
 Docker Compose organiza serviços de um único host; não é um orquestrador multi-host.
+
+## Roteamento local v0.0.2
+`core/routing.py` seleciona skills por correspondência de palavras/frases normalizadas (sem acentos, com limites de palavra). Empates ou ausência de correspondência usam general; skills com permissões são inelegíveis para seleção automática. Um manifesto de skill pode declarar `keywords` opcional, mantendo schema v1.
+A ordem de modelos vem de config/routing.toml. O runtime consulta GET /api/tags no loopback e cruza os nomes com o catálogo local; modelos não generativos, pendentes, demo e indicadores conhecidos de nuvem ficam fora da seleção automática. Ver https://docs.ollama.com/api/tags.
+RoutePlan é imutável e não contém prompt. O método execute reaplica autorização. Falhas locais interrompem o fluxo, sem busca remota. Futuramente um provedor de descoberta poderá oferecer metadados autorizados de skills antes de qualquer decisão de computação remota.
