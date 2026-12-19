@@ -4,12 +4,25 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 import sys
+import getpass
+import warnings
 from core import __version__
 from core.orchestrator import Orchestrator
 from core.catalog import load_skills
 from core.knowledge import rebuild, retrieve, knowledge_paths, index_status, pdf_diagnostics, lookup_terms
 from core.rag import answer, sources_for
-from core import hybrid, memory, skill_storage, skill_package
+from core import hybrid, memory, skill_storage, skill_package, identity
+
+def _password(confirm=False):
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error",getpass.GetPassWarning)
+            value=getpass.getpass("Senha da identidade: ")
+            if confirm and value!=getpass.getpass("Confirme a senha: "):
+                raise ValueError("As senhas não coincidem.")
+        return value.encode("utf-8")
+    except (getpass.GetPassWarning,EOFError) as exc:
+        raise RuntimeError("Use um terminal interativo seguro para informar a senha.") from exc
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="arandu", description="Arandu: inteligência local e modular")
@@ -37,6 +50,7 @@ def main(argv=None):
             command.add_argument("destination")
             command.add_argument("--package-version", default="0.1.0")
             command.add_argument("--include-knowledge", action="store_true")
+            command.add_argument("--sign",action="store_true",help="Assinar com a identidade local Ed25519")
         if action=="uninstall":
             command.add_argument("--yes",action="store_true")
     skills_sub.add_parser("list")
@@ -46,6 +60,20 @@ def main(argv=None):
         command.add_argument("--sha256")
         if action=="install":
             command.add_argument("--trust",action="store_true")
+            command.add_argument("--require-signed",action="store_true")
+    ident=sub.add_parser("identity",help="Identidade digital e confiança local em assinantes")
+    ids=ident.add_subparsers(dest="identity_command",required=True)
+    ids.add_parser("init",help="Criar identidade Ed25519 com senha")
+    public=ids.add_parser("public",help="Exportar somente a chave pública")
+    public.add_argument("destination")
+    trust=ids.add_parser("trust",help="Confiar explicitamente em uma chave pública")
+    trust.add_argument("public_key")
+    trust.add_argument("--fingerprint",required=True)
+    trust.add_argument("--label",required=True)
+    revoke=ids.add_parser("revoke",help="Bloquear permanentemente a chave no registro local")
+    revoke.add_argument("fingerprint")
+    revoke.add_argument("--yes",action="store_true")
+    ids.add_parser("list",help="Listar chaves confiáveis e revogadas")
     mem = sub.add_parser("memory", help="Gerenciar memória persistente por skill")
     mem_sub = mem.add_subparsers(dest="memory_command", required=True)
     for action in ("status","enable","disable","add","list","update","remove","clear"):
@@ -82,18 +110,34 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         root = Path(__file__).resolve().parent
+        if args.command=="identity":
+            action=args.identity_command
+            if action=="init":
+                result=identity.generate(root,_password(confirm=True))
+            elif action=="public":
+                result=identity.export_public(root,args.destination,_password())
+            elif action=="trust":
+                result=identity.trust(root,args.public_key,args.fingerprint,args.label)
+            elif action=="revoke":
+                if not args.yes:
+                    raise ValueError("Confirme revogação local com --yes.")
+                result=identity.revoke(root,args.fingerprint)
+            else:
+                result=identity.list_publishers(root)
+            print(json.dumps(result,ensure_ascii=False,indent=2))
+            return 0
         if args.command=="skill" and args.skill_command not in ("resources","migrate","compact"):
             action=args.skill_command
             if action=="list":
                 result=skill_package.list_local(root)
             elif action=="inspect":
-                result=skill_package.inspect(args.package,args.sha256)
+                result=skill_package.inspect(args.package,args.sha256,root=root)
             elif action=="install":
-                result=skill_package.install(root,args.package,trusted=args.trust,expected=args.sha256)
+                result=skill_package.install(root,args.package,trusted=args.trust,expected=args.sha256,require_signed=args.require_signed)
             elif action=="create":
                 result=skill_package.create(root,args.skill,args.title,args.description)
             elif action=="export":
-                result=skill_package.export(root,args.skill,args.destination,args.package_version,args.include_knowledge)
+                result=skill_package.export(root,args.skill,args.destination,args.package_version,args.include_knowledge,sign_password=_password() if args.sign else None)
             elif action=="uninstall":
                 result=skill_package.uninstall(root,args.skill,confirmed=args.yes)
             else:

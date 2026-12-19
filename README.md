@@ -1,6 +1,6 @@
 # Arandu
 
-Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.13**.
+Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.14**.
 
 ## Executar
 Python 3.11 ou superior e uv. A instalação padrão inclui pypdf e utiliza uv.lock.
@@ -215,7 +215,7 @@ Notas são recuperadas por sobreposição lexical; preferências podem ser usada
 --remember exige uma skill manual e memória habilitada; salva perguntas de até 1000 caracteres, não respostas geradas. A memória comum da sessão (quatro perguntas) continua em RAM, inclusive durante roteamento automático. /reset apaga apenas o histórico da sessão; memory clear --yes apaga os registros persistentes da skill, mantendo seu estado ativado/desativado. Desativar não apaga registros. A remoção SQLite usa secure_delete, mas não fornece eliminação forense. Não há criptografia nem isolamento OS; não inclua segredos sem avaliar o ambiente, e use --stdin para reduzir exposição de uma nota no histórico do terminal.
 
 ## Skills portáteis (v0.0.12)
-O gerenciador local usa pacotes ZIP com extensão .arandu, formato 1, versão MAJOR.MINOR.PATCH, manifesto e inventário SHA-256 de arquivos. Não há distribuição pela rede nesta versão.
+O gerenciador local usa pacotes ZIP com extensão .arandu, formato 1 (sem assinatura) ou 2 (assinado), versão MAJOR.MINOR.PATCH, manifesto e inventário SHA-256 de arquivos. Não há distribuição pela rede nesta versão.
 
 Crie uma skill própria e veja seu armazenamento:
 
@@ -244,7 +244,7 @@ Compare o SHA-256 informado por um canal confiável, opcionalmente passando --sh
     uv run --locked python main.py skill enable --skill primeiros-socorros
     uv run --locked python main.py skill uninstall --skill primeiros-socorros --yes
 
-Desativar exclui a skill do catálogo ativo, sem tocar na memória e nos documentos; a skill general obrigatória não pode ser desativada pelo CLI. Desinstalar uma skill gerenciada move a pasta inteira para data/retired_skills/<id>-.../<id>, preservando os dados locais; não apaga permanentemente. Não desinstala skills internas. Não há atualização automática, sobrescrita, restauração automática do arquivo arquivado, marketplace, assinatura digital, execução de código externo, QLoRA ou avaliação semântica nesta etapa. Para restaurar um arquivo arquivado, preserve a pasta e faça a restauração manual somente após verificar que o ID está livre. O Docker ainda é uma demonstração isolada; skills instaladas e marcadores de desativação locais não entram na imagem.
+Desativar exclui a skill do catálogo ativo, sem tocar na memória e nos documentos; a skill general obrigatória não pode ser desativada pelo CLI. Desinstalar uma skill gerenciada move a pasta inteira para data/retired_skills/<id>-.../<id>, preservando os dados locais; não apaga permanentemente. Não desinstala skills internas. Não há atualização automática, sobrescrita, restauração automática do arquivo arquivado, marketplace, execução de código externo, QLoRA ou avaliação semântica nesta etapa. Para restaurar um arquivo arquivado, preserve a pasta e faça a restauração manual somente após verificar que o ID está livre. O Docker ainda é uma demonstração isolada; skills instaladas e marcadores de desativação locais não entram na imagem.
 
 ## Layout compacto das skills (v0.0.13)
 Nova estrutura das skills internas:
@@ -275,4 +275,31 @@ Ao atualizar do layout anterior, git pull move arquivos rastreados, mas não mov
 
 Repita para general e outras skills, se necessário. compact copia documentos, configuração OCR privada e recursos auxiliares do diretório antigo quando não existe destino, usa backup SQLite para memória e conserva os originais. Índices são reconstruídos, não copiados. Se ambas as pastas já contiverem dados, a nova tem prioridade e não se fundem nem se sobrescrevem arquivos. Depois de compactar, o marcador .compact impede reativação automática de estado legado. Compare os dados e exclua cópias antigas manualmente somente após confirmação. A compactação é repetível e não é uma transação única entre todos os arquivos; se interrompida, execute novamente. Não grave dados em duas instâncias durante a migração.
 
-Para configurar OCR por skill, copie ocr.example.toml para ocr.toml diretamente dentro dela. A configuração global continua padrão se não existir específica. O formato do pacote .arandu permanece 1: o exemplo OCR ainda é serializado como config/ocr.example.toml no ZIP, e é instalado como ocr.example.toml no layout compacto. As memórias, índices, estado e OCR privado continuam fora do pacote e por padrão do Git/Docker. Não há assinatura digital ainda.
+Para configurar OCR por skill, copie ocr.example.toml para ocr.toml diretamente dentro dela. A configuração global continua padrão se não existir específica. O formato legado do pacote .arandu permanece 1: o exemplo OCR ainda é serializado como config/ocr.example.toml no ZIP, e é instalado como ocr.example.toml no layout compacto. As memórias, índices, estado e OCR privado continuam fora do pacote e por padrão do Git/Docker.
+
+## Identidade e assinatura de skills (v0.0.14)
+
+Crie uma identidade local uma única vez e exporte a chave pública:
+
+    uv run --locked python main.py identity init
+    uv run --locked python main.py identity public meu-no.arandu.pub
+
+A senha é solicitada interativamente, sem argumento de linha de comando. Guarde a chave privada criptografada em `data/identity.pem` e mantenha uma cópia de segurança protegida; não compartilhe esse arquivo nem a senha. A chave pública e seu fingerprint SHA-256 podem ser compartilhados. No Linux a chave privada é criada com modo 0600; no Windows também proteja o diretório pelas ACLs da conta.
+
+Exporte uma skill existente com assinatura Ed25519, sem acervo por padrão:
+
+    uv run --locked python main.py skill export --skill primeiros-socorros primeiros-socorros-assinado.arandu --sign
+    uv run --locked python main.py skill inspect primeiros-socorros-assinado.arandu
+
+No outro computador (onde o ID da skill não existe), confira o fingerprint completo da chave pública por um canal independente e confiável antes de registrar a confiança. Substitua FINGERPRINT pelo hash confirmado (64 caracteres hexadecimais):
+
+    uv run --locked python main.py identity trust meu-no.arandu.pub --fingerprint FINGERPRINT --label "Autor conhecido"
+    uv run --locked python main.py skill inspect primeiros-socorros-assinado.arandu
+    uv run --locked python main.py skill install primeiros-socorros-assinado.arandu --trust --require-signed
+
+`signature_valid` confirma a assinatura; `trusted_signer` confirma confiança local na chave. Uma assinatura não comprova a identidade civil, a segurança ou a qualidade das instruções e documentos. O pacote não é criptografado. Use sempre `--require-signed` ao receber pacotes que deveriam ser assinados: sem essa opção, a instalação de pacotes legados sem assinatura continua possível mediante `--trust`, inclusive se alguém remover uma assinatura e reconstruir um pacote no formato 1. 
+
+    uv run --locked python main.py identity list
+    uv run --locked python main.py identity revoke FINGERPRINT --yes
+
+A revogação bloqueia futuras instalações assinadas pela chave nesse computador; não é propagada em rede nem desativa automaticamente skills já instaladas (use skill disable). O registro fica em `data/publishers.sqlite3`. Não há rotação/recuperação automática de chaves, rede P2P ou sandbox completa nesta etapa.

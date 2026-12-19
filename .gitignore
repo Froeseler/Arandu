@@ -36,3 +36,7 @@ skills/**/.disabled
 skills/**/state/
 skills/**/ocr.toml
 skills/**/.compact
+# Chaves públicas exportadas e arquivos de identidade (dados privados em data/).
+*.arandu.pub
+identity.pem
+publishers.sqlite3*
