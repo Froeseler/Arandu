@@ -34,7 +34,7 @@ def pdf_fixture(texts):
     content.extend(f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
     return bytes(content)
 
-@unittest.skipUnless(HAS_PDF, "Instale a dependência opcional PDF")
+@unittest.skipUnless(HAS_PDF, "Execute uv sync --locked para instalar pypdf")
 class PDFTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -113,7 +113,7 @@ class PDFTests(unittest.TestCase):
 class MissingDependencyTest(unittest.TestCase):
     def test_actionable_missing_dependency(self):
         with patch.dict("sys.modules", {"pypdf": None}):
-            with self.assertRaisesRegex(RuntimeError, "pip install"):
+            with self.assertRaisesRegex(RuntimeError, "uv sync"):
                 list(extract_pdf(b""))
 
 if __name__ == "__main__":
