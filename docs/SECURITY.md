@@ -17,3 +17,6 @@ A atualização sob demanda percorre somente a biblioteca explicitamente selecio
 
 
 PDFs textuais v0.0.6 são extraídos localmente por pypdf, sem abrir links ou executar ações do PDF. O parser roda no mesmo processo e os limites após descompressão não garantem proteção contra consumo excessivo de memória, falhas de bibliotecas ou PDFs maliciosos. Aceite apenas documentos locais confiáveis enquanto o isolamento dedicado não estiver implementado. PDFs criptografados são rejeitados; páginas sem texto são sinalizadas e não submetidas a OCR. PDFs e textos extraídos ficam sob data/; a mesma política de armazenamento em claro e verificação de referências se aplica.
+
+
+O glossário v0.0.8 é criado dentro do índice local e contém trechos de documentos em texto claro, com as mesmas restrições de data/. Termos e definições são dados não confiáveis; extração por padrões não autentica a definição nem garante precisão. Perguntas diretas reconhecidas usam apenas definições encontradas, sem LLM; conflitos não são resolvidos por suposição. Para outras perguntas, o glossário é enviado ao Ollama local como dados no contexto RAG. Não é controle de segurança contra prompt injection.

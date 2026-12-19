@@ -89,7 +89,7 @@ class KnowledgeTests(unittest.TestCase):
     def test_rag_with_citation(self):
         self.index_now()
         self.backend.generate.return_value = "RCP significa reanimação cardiopulmonar. [F1]"
-        result = answer(self.app, "Qual o significado de RCP?", "qwen", "documents", self.root)
+        result = answer(self.app, "Explique a informação sobre RCP", "qwen", "documents", self.root)
         self.assertEqual(result.status, "cited_unverified")
         self.assertEqual(result.sources[0]["id"], "F1")
         args = self.backend.generate.call_args.args
