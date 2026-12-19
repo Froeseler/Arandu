@@ -178,7 +178,7 @@ def route_fallback(app, root, prompt, context, route):
     eligible = route["candidates"]
     scope = {c["skill_id"] for c in eligible} if eligible else set(app.skills)
     for skill_id in sorted(scope):
-        if app.skills[skill_id].permissions or not knowledge_paths(root, skill_id)[0].is_dir():
+        if app.skills[skill_id].permissions or app.skills[skill_id].manual_only or not knowledge_paths(root, skill_id)[0].is_dir():
             continue
         hits, state = semantic_hits(app, root, skill_id, prompt, context, 1)
         checks[skill_id] = state

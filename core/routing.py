@@ -22,7 +22,7 @@ def choose_skill(prompt: str, skills: dict[str, Skill]) -> tuple[Skill, str]:
     words = " " + " ".join(tokens(prompt)) + " "
     scored = []
     for skill in skills.values():
-        if skill.id == "general" or skill.permissions:
+        if skill.id == "general" or skill.permissions or skill.manual_only:
             continue
         score = sum(1 for key in set(skill.keywords)
                     if tokens(key) and " " + " ".join(tokens(key)) + " " in words)

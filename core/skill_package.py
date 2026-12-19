@@ -26,7 +26,7 @@ MAX_META = 128 * 1024
 FIXED = {"manifest.toml", "SKILL.md", "config/ocr.example.toml"}
 VERSION = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})")
 RESERVED = {"con","prn","aux","nul","conin$","conout$","clock$",*(f"com{i}" for i in "¹²³"),*(f"lpt{i}" for i in "¹²³"),*(f"com{i}" for i in range(1,10)),*(f"lpt{i}" for i in range(1,10))}
-MANIFEST_FIELDS = {"schema_version","id","title","permissions","keywords","description"}
+MANIFEST_FIELDS = {"schema_version","id","title","permissions","keywords","description","manual_only"}
 
 def _sha(data):
     return hashlib.sha256(data).hexdigest()
@@ -58,7 +58,8 @@ def _manifest(payload):
             or not isinstance(item.get("id"),str) or not VALID_ID.fullmatch(item["id"])
             or len(item["id"])>80 or item["id"].casefold() in RESERVED or item["id"] in ("auto",)
             or not isinstance(item.get("title"),str) or not item["title"].strip()
-            or item.get("permissions",[])!=[]):
+            or item.get("permissions",[])!=[]
+            or type(item.get("manual_only",False)) is not bool or (item["id"]=="general" and item.get("manual_only",False))):
         raise ValueError("Manifesto incompatível ou com permissões não autorizadas.")
     keys=item.get("keywords",[])
     if not isinstance(keys,list) or any(not isinstance(k,str) or not k.strip() for k in keys):
@@ -223,12 +224,17 @@ def export(root,skill,destination,version="0.1.0",include_knowledge=False,*,sign
     finally:
         Path(temp).unlink(missing_ok=True)
 
-def create(root,skill,title,description=""):
+def create(root,skill,title,description="",*,instructions=None,keywords=None):
     """Criar uma skill declarativa local, com ID único e diretório próprio."""
     item={"schema_version":1,"id":skill,"title":title,"permissions":[],"description":description}
+    if keywords is not None:
+        item["keywords"]=keywords
+    if instructions is None:
+        instructions="Responda de acordo com os documentos autorizados desta skill. Indique incerteza quando faltar evidência.\n"
+    if not isinstance(instructions,str) or not instructions.strip() or len(instructions.encode("utf-8"))>65536:
+        raise ValueError("Instruções inválidas ou grandes demais.")
     manifest="\n".join(f"{k} = {json.dumps(v,ensure_ascii=False)}" for k,v in item.items())+"\n"
-    payload={"manifest.toml":manifest.encode("utf-8"),
-             "SKILL.md":"Responda de acordo com os documentos autorizados desta skill. Indique incerteza quando faltar evidência.\n".encode("utf-8")}
+    payload={"manifest.toml":manifest.encode("utf-8"),"SKILL.md":instructions.encode("utf-8")}
     _manifest(payload)
     if len(payload["manifest.toml"])>65536:
         raise ValueError("Manifesto grande demais.")

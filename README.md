@@ -1,6 +1,6 @@
 # Arandu
 
-Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.14**.
+Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.15**.
 
 ## Executar
 Python 3.11 ou superior e uv. A instalação padrão inclui pypdf e utiliza uv.lock.
@@ -303,3 +303,21 @@ No outro computador (onde o ID da skill não existe), confira o fingerprint comp
     uv run --locked python main.py identity revoke FINGERPRINT --yes
 
 A revogação bloqueia futuras instalações assinadas pela chave nesse computador; não é propagada em rede nem desativa automaticamente skills já instaladas (use skill disable). O registro fica em `data/publishers.sqlite3`. Não há rotação/recuperação automática de chaves, rede P2P ou sandbox completa nesta etapa.
+
+## Arandu Studio (v0.0.15)
+
+Interface visual local para desenvolver especialistas. Execute:
+
+    uv sync --locked
+    uv run --locked python main.py studio
+
+O navegador abre uma página em 127.0.0.1, com porta automática. Para indicar uma porta ou impedir a abertura automática, use `studio --port 8765 --no-browser`. Encerre com Ctrl+C no terminal. Não publique a porta por proxy ou Docker; a demonstração Compose permanece inalterada.
+
+- Visão geral de skills ativas e modelos **catalogados** (não verifica instalação).
+- Nova skill: nome, ID, descrição, palavras-chave e instruções. A sugestão opcional por IA usa a skill Studio e o Ollama local; o operador deve revisar/aplicar o texto antes de criar. Skills criadas localmente permitem editar instruções sem alterar pacotes instalados.
+- Conhecimento: importação explícita de TXT/MD/PDF, sem sobrescrever arquivos e com limites do acervo; botão de indexação usa o RAG/OCR existentes. OCR depende da configuração e instalação locais.
+- Treinamento: curadoria manual de exemplos pergunta/resposta, separados em treino e validação. Não aceita pergunta normalizada duplicada entre conjuntos; isso não evita toda contaminação semântica. Exporta snapshots JSONL de mensagens por conjunto para a pasta `dataset/` da skill. Um exemplo por conjunto é somente o mínimo para exportação, não significa dataset suficiente. Não altera pesos, não executa LoRA/QLoRA e não cria adapters ainda.
+- Laboratório: teste local com modelo catalogado ou automático, usando instruções ou RAG, com fontes quando recuperadas. O modelo demo não produz inferência real.
+- Configuração: instruções e controle opt-in de memória.
+
+Os arquivos do Studio são HTML, CSS e JS locais em `skills/studio/`; o servidor e as ações autorizadas são implementados em `core/studio.py` e não importam código de skills baixadas. O Studio é explicitamente selecionado (manual_only) e não participa do roteamento automático. Versões anteriores podem rejeitar manifestos/pacotes que incluam o novo campo opcional. O código estático do Studio não entra em pacotes .arandu, assim como datasets, índices e memórias. Use o Studio em uma sessão de usuário confiável. Não há autenticação multiusuário, sandbox, descoberta P2P ou monitoramento de GPU nesta versão.

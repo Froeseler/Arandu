@@ -22,6 +22,7 @@ class Skill:
     permissions: tuple[str, ...]
     keywords: tuple[str, ...] = ()
     description: str = ""
+    manual_only: bool = False
 
 def _items(root: Path, *, skills=False):
     root = root.resolve()
@@ -82,12 +83,15 @@ def load_skills(root: Path, *, include_disabled=False):
         description = item.get("description", "")
         if not isinstance(description, str) or len(description) > 4096:
             raise ValueError("Descrição de skill inválida")
+        manual_only=item.get("manual_only",False)
+        if type(manual_only) is not bool or (item["id"]=="general" and manual_only):
+            raise ValueError("Política de roteamento inválida")
         path = folder / "SKILL.md"
         if path.is_symlink() or not path.resolve().is_relative_to(folder.resolve()):
             raise ValueError("Instruções fora da skill")
         if path.stat().st_size > 65536:
             raise ValueError("Skill muito grande")
-        skill = Skill(item["id"], _string(item, "title"), path.read_text(encoding="utf-8"), tuple(permissions), tuple(keywords), description.strip())
+        skill = Skill(item["id"], _string(item, "title"), path.read_text(encoding="utf-8"), tuple(permissions), tuple(keywords), description.strip(), manual_only)
         if skill.id in skills:
             raise ValueError(f"Skill duplicada: {skill.id}")
         skills[skill.id] = skill
