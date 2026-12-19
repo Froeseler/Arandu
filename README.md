@@ -1,6 +1,6 @@
 # Arandu
 
-Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.9**.
+Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.10**.
 
 ## Executar
 Python 3.11 ou superior e uv. A instalação padrão inclui pypdf e utiliza uv.lock.
@@ -146,3 +146,21 @@ Em config/ocr.toml, defina enabled = true, language = "por+eng" e dpi = 200. A a
     uv run --locked python main.py rag ask "Qual o significado de RCP?" --model qwen
 
 A extração mantém o texto original de páginas textuais e usa PDFium/Pillow/Tesseract apenas nas páginas sem texto. A fonte inclui method=text ou method=ocr, página e linhas extraídas; status lista ocr_pages e pages_without_text. O OCR pode errar caracteres, não corrige automaticamente tabelas ou escrita à mão e não processa imagens inseridas em páginas com algum texto. Limites: 100 páginas OCR por acervo, 20 milhões de pixels por página e 60 segundos por chamada Tesseract. Falhas interrompem a atualização, sem reutilizar resultados antigos. Divida acervos digitalizados maiores em bases de skills distintas. Não há garantia de isolamento contra PDF malicioso.
+
+## Busca híbrida com BGE-M3 (v0.0.10)
+A busca lexical continua padrão. Para habilitar a recuperação semântica, instale o modelo local, prepare o índice vetorial de cada base autorizada e selecione explicitamente o modo híbrido:
+
+    uv sync --locked
+    ollama pull bge-m3
+    uv run --locked python main.py rag embed --skill documents
+    uv run --locked python main.py rag search "Como realizar massagem cardíaca?" --retrieval hybrid
+    uv run --locked python main.py rag ask "Como realizar massagem cardíaca?" --model qwen --retrieval hybrid
+    uv run --locked python main.py rag chat --model qwen --retrieval hybrid
+
+rag embed gera vetores em lotes de 16 e armazena no SQLite local data/index/<skill>.vectors.sqlite3. O índice textual continua separado. A busca combina listas BM25 e cosseno com Reciprocal Rank Fusion (RRF), sem misturar escalas diretamente. A pergunta atual domina o histórico (80/20 para semântica); candidatos devem passar pelo limiar de similaridade atual 0.50, não calibrado. Perguntas diretas sobre significado de siglas continuam determinísticas pelo glossário e não usam embeddings. O roteamento automático prioriza uma escolha lexical inequívoca; quando inconclusiva, pode tentar comparar vetores das bases elegíveis, exigindo índices válidos para todas as bases comparadas e margem 0.05. Não é uma garantia de relevância.
+
+No resultado retrieval, used=hybrid indica índice semântico consultado; semantic_state=current significa que a busca semântica funcionou, mesmo se não encontrou candidatos. Se o índice estiver ausente, desatualizado, incompatível com o digest do modelo ou se a API do Ollama falhar, a busca informa a condição e usa somente a lexical. Execute rag embed novamente após mudar documentos, configuração/extração OCR ou modelo de embeddings; a reconstrução vetorial não é automática para evitar latência inesperada. rag index atualiza apenas o índice textual. A comparação é vinculada ao conteúdo e ordem dos fragmentos e ao digest retornado pelo Ollama.
+
+O modo híbrido usa busca exata linear sobre vetores float32, com até 20.000 fragmentos e 4096 dimensões por vetor; ainda não existe busca aproximada HNSW, indexação incremental ou benchmark de latência. A configuração de model_id da seção [semantic] identifica também o modelo vetorial. Durante a construção o Ollama pode manter o modelo por dois minutos entre lotes; ao final solicita descarregamento. O uso explícito do modo híbrido consulta embeddings locais mesmo com --model demo, que continua sem geração de texto.
+
+O índice vetorial pode conter informação sensível derivada dos documentos. Os arquivos não entram no Git. Após excluir arquivos do acervo, reconstrua ou apague também o índice vetorial obsoleto; isso não garante eliminação forense. Não envie acervo para modelos em nuvem. A referência de cada trecho conserva arquivo, página, linhas e método de extração textual/OCR. API: https://docs.ollama.com/capabilities/embeddings.
