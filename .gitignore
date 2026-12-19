@@ -18,3 +18,12 @@ models/**/weights/
 skills/**/adapter/
 skills/**/dataset/
 skills/*/*/knowledge/
+# Recursos privados de cada skill, independentemente da categoria.
+skills/**/knowledge/
+skills/**/index/
+skills/**/memory/
+skills/**/resources/
+skills/**/config/ocr.toml
+skills/**/.migration-*/
+!skills/knowledge/
+!skills/knowledge/.gitkeep

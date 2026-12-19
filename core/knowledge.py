@@ -34,26 +34,7 @@ class Passage:
     page: int | None = None
     method: str = "text"
 
-def _under(root: Path, path: Path) -> Path:
-    # Proibir links simbólicos nos componentes abaixo da raiz do projeto.
-    root = root.resolve()
-    if not path.is_relative_to(root):
-        raise ValueError("Caminho fora do projeto")
-    current = root
-    for part in path.relative_to(root).parts:
-        current = current / part
-        if current.is_symlink():
-            raise ValueError("Links simbólicos não são aceitos no armazenamento RAG.")
-    if not path.resolve().is_relative_to(root):
-        raise ValueError("Caminho fora do projeto")
-    return path
-
-def knowledge_paths(root: Path, skill: str):
-    if not VALID_ID.fullmatch(skill):
-        raise ValueError("Identificador de skill inválido")
-    root = root.resolve()
-    return (_under(root, root / "data" / "knowledge" / skill),
-            _under(root, root / "data" / "index" / (skill + ".sqlite3")))
+from .skill_storage import under as _under, paths as knowledge_paths
 
 def chunk_text(source: str, text: str, page: int | None = None, method: str = "text"):
     """Agrupar linhas e dividir linhas muito longas sem perder sua referência."""
@@ -119,7 +100,7 @@ def scan(root: Path, skill: str) -> tuple[list[Document], str]:
             raise ValueError("Arquivo de texto contém dados binários.")
         documents.append(Document(path.relative_to(source_dir).as_posix(), text,
                                   hashlib.sha256(raw).hexdigest()))
-    manifest = json.dumps([asdict(ocr.settings(root)), [(d.source, d.digest) for d in documents]], ensure_ascii=True, separators=(",", ":"))
+    manifest = json.dumps([asdict(ocr.settings(root, skill)), [(d.source, d.digest) for d in documents]], ensure_ascii=True, separators=(",", ":"))
     fingerprint = hashlib.sha256(manifest.encode()).hexdigest()
     return documents, fingerprint
 
@@ -142,7 +123,7 @@ def _metadata(index: Path) -> dict | None:
         return None
 
 def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerprint: str) -> dict:
-    config = ocr.settings(root)
+    config = ocr.settings(root, skill)
     _, index = knowledge_paths(root, skill)
     index.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".arandu-", suffix=".sqlite3", dir=index.parent)
