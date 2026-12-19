@@ -8,3 +8,6 @@ O plano de roteamento contém somente IDs e códigos de decisão e não é persi
 
 
 Na v0.0.3, o roteamento semântico envia a consulta e descrições declarativas de skills ao serviço de embeddings Ollama no loopback, sem proxy/redirecionamento; os vetores só são mantidos em memória pelo Arandu e não compõem o plano. Isso não comprova que um serviço Ollama modificado ou configurado para nuvem não encaminhe dados. Desative semantic.enabled em config/routing.toml ou escolha uma skill explícita para não usar embeddings. Limiares de similaridade não são controles de segurança. A política de permissões continua obrigatória.
+
+
+O acervo e o índice v0.0.4 residem sob data/ e não são rastreados por padrão. A indexação exige solicitação explícita e ignora links simbólicos; não é uma sandbox contra alterações concorrentes maliciosas no sistema de arquivos. SQLite contém fragmentos de documentos em texto claro, sem criptografia. As respostas, consultas e trechos podem aparecer no terminal e no serviço Ollama. O RAG não executa ferramentas nem segue links dos documentos; o prompt instrui o LLM a tratar as fontes como dados não confiáveis, mas não garante proteção contra prompt injection. Referências verificadas sintaticamente não comprovam veracidade ou suporte factual. Reindexe após excluir ou modificar fontes.

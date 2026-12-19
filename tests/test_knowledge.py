@@ -1,0 +1,120 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+from core.knowledge import rebuild, retrieve, chunk_text, knowledge_paths
+from core.rag import answer
+from core.orchestrator import Orchestrator
+
+ROOT = Path(__file__).resolve().parents[1]
+
+class KnowledgeTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.folder, self.index = knowledge_paths(self.root, "documents")
+        self.folder.mkdir(parents=True)
+        (self.folder/"manual.md").write_text("Manual sintético\nRCP significa reanimação cardiopulmonar.\n", encoding="utf-8")
+        self.backend = Mock()
+        self.app = Orchestrator(ROOT, {"ollama": self.backend, "demo": Mock()})
+
+    def index_now(self):
+        return rebuild(self.root, "documents")
+
+    def test_index_and_accent(self):
+        self.assertEqual(self.index_now()["files"], 1)
+        result = retrieve(self.root, "documents", "reanimacao")
+        self.assertEqual(result[0].source, "manual.md")
+        self.assertEqual((result[0].first_line, result[0].last_line), (1, 2))
+        self.assertIn("RCP", result[0].text)
+
+    def test_no_match(self):
+        self.index_now()
+        self.assertEqual(retrieve(self.root, "documents", "ornitorrinco"), [])
+
+    def test_missing_index(self):
+        with self.assertRaises(ValueError):
+            retrieve(self.root, "documents", "RCP")
+
+    def test_skill_isolation(self):
+        self.index_now()
+        rebuild(self.root, "general")
+        self.assertEqual(retrieve(self.root, "general", "RCP"), [])
+
+    def test_non_text_excluded(self):
+        (self.folder/"secret.pdf").write_bytes(b"PDF RCP")
+        self.assertEqual(self.index_now()["files"], 1)
+
+    def test_rebuild_removes_deleted_documents(self):
+        self.index_now()
+        (self.folder/"manual.md").unlink()
+        self.index_now()
+        self.assertEqual(retrieve(self.root, "documents", "RCP"), [])
+
+    def test_failed_rebuild_keeps_previous(self):
+        self.index_now()
+        (self.folder/"invalid.txt").write_bytes(b"\xff\xfe")
+        with self.assertRaises(ValueError):
+            self.index_now()
+        self.assertEqual(len(retrieve(self.root, "documents", "RCP")), 1)
+
+    def test_path_traversal(self):
+        with self.assertRaises(ValueError):
+            knowledge_paths(self.root, "../private")
+
+    def test_symlink_skipped(self):
+        target = self.root/"secret.txt"
+        target.write_text("confidencial")
+        try:
+            (self.folder/"link.txt").symlink_to(target)
+        except OSError:
+            self.skipTest("Symlinks indisponíveis")
+        self.assertEqual(self.index_now()["files"], 1)
+        self.assertEqual(retrieve(self.root, "documents", "confidencial"), [])
+
+    def test_chunk_long_line(self):
+        chunks = list(chunk_text("example.txt", "a"*3000))
+        self.assertEqual(len(chunks), 3)
+        self.assertTrue(all(p.first_line == p.last_line == 1 for p in chunks))
+        self.assertTrue(all(len(p.text) <= 1300 for p in chunks))
+
+    def test_search_special_chars(self):
+        self.index_now()
+        self.assertTrue(retrieve(self.root, "documents", '"RCP" OR (x*)'))
+
+    def test_rag_with_citation(self):
+        self.index_now()
+        self.backend.generate.return_value = "RCP significa reanimação cardiopulmonar. [F1]"
+        result = answer(self.app, "Qual o significado de RCP?", "qwen", "documents", self.root)
+        self.assertEqual(result.status, "cited_unverified")
+        self.assertEqual(result.sources[0]["id"], "F1")
+        args = self.backend.generate.call_args.args
+        self.assertIn("dados não confiáveis", args[1])
+        self.assertIn("manual.md", args[2])
+
+    def test_rag_no_generation_without_match(self):
+        self.index_now()
+        result = answer(self.app, "ornitorrinco", "qwen", "documents", self.root)
+        self.assertEqual(result.status, "no_evidence")
+        self.backend.generate.assert_not_called()
+
+    def test_rag_invented_reference(self):
+        self.index_now()
+        self.backend.generate.return_value = "Resposta inventada [F9]"
+        result = answer(self.app, "RCP", "qwen", "documents", self.root)
+        self.assertEqual(result.status, "invalid_citations")
+        self.assertNotIn("inventada", result.answer)
+
+    def test_rag_insufficient(self):
+        self.index_now()
+        self.backend.generate.return_value = "INSUFICIENTE"
+        self.assertEqual(answer(self.app, "RCP", "qwen", "documents", self.root).status, "insufficient")
+
+    def test_rag_demo(self):
+        self.index_now()
+        self.assertEqual(answer(self.app, "RCP", "demo", "documents", self.root).status, "demo")
+        self.backend.generate.assert_not_called()
+
+if __name__ == "__main__":
+    unittest.main()

@@ -6,6 +6,8 @@ from pathlib import Path
 import sys
 from core import __version__
 from core.orchestrator import Orchestrator
+from core.knowledge import rebuild, retrieve, knowledge_paths
+from core.rag import answer, sources_for
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="arandu", description="Arandu: inteligência local e modular")
@@ -21,14 +23,42 @@ def main(argv=None):
         command.add_argument("--skill", default="auto")
         if name == "ask":
             command.add_argument("--explain", action="store_true", help="Exibir metadados do plano em stderr")
+    rag = sub.add_parser("rag", help="Consultar uma biblioteca de conhecimento local")
+    rag_sub = rag.add_subparsers(dest="rag_command", required=True)
+    for action in ("index", "search", "ask"):
+        command = rag_sub.add_parser(action)
+        command.add_argument("--skill", default="documents")
+        if action != "index":
+            command.add_argument("prompt", nargs="?")
+            command.add_argument("--stdin", action="store_true")
+            command.add_argument("--limit", type=int, default=4)
+        if action == "ask":
+            command.add_argument("--model", default="auto")
     args = parser.parse_args(argv)
     try:
-        app = Orchestrator(Path(__file__).resolve().parent)
+        root = Path(__file__).resolve().parent
+        app = Orchestrator(root)
         if args.command == "catalog":
             for model in app.models.values():
                 print(f"model {model.id}: {model.kind} / {model.backend}")
             for skill in app.skills.values():
                 print(f"skill {skill.id}: {skill.title}")
+        elif args.command == "rag":
+            skill = app.skills.get(args.skill)
+            if not skill or skill.permissions:
+                raise PermissionError("Skill não encontrada ou não autorizada para RAG.")
+            if args.rag_command == "index":
+                result = rebuild(root, args.skill)
+                result["directory"] = str(knowledge_paths(root, args.skill)[0])
+            else:
+                if args.stdin == (args.prompt is not None):
+                    raise ValueError("Informe uma pergunta ou use --stdin, não ambos.")
+                prompt = sys.stdin.read(32769) if args.stdin else args.prompt
+                if args.rag_command == "search":
+                    result = sources_for(retrieve(root, args.skill, prompt, args.limit))
+                else:
+                    result = asdict(answer(app, prompt, args.model, args.skill, root, args.limit))
+            print(json.dumps(result, ensure_ascii=False, indent=2))
         else:
             if args.stdin == (args.prompt is not None):
                 raise ValueError("Informe uma pergunta ou use --stdin, não ambos.")
