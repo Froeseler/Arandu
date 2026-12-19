@@ -1,0 +1,6 @@
+# Instale PyTorch CUDA/CPU separadamente conforme README.
+transformers>=4.57,<5
+peft>=0.17,<0.19
+accelerate>=1.10,<2
+bitsandbytes>=0.46,<0.50
+safetensors>=0.5,<1
