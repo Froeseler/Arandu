@@ -40,3 +40,5 @@ skills/**/.compact
 *.arandu.pub
 identity.pem
 publishers.sqlite3*
+
+.trainer-venv/

@@ -13,7 +13,7 @@ import tempfile
 import threading
 import webbrowser
 
-from . import __version__, knowledge, memory, rag, skill_package as package
+from . import __version__, knowledge, memory, rag, skill_package as package, trainer
 from .catalog import load_skills, load_models
 from .orchestrator import Orchestrator
 from .skill_storage import folder, paths, under
@@ -164,6 +164,7 @@ def dispatch(root,data):
         models=[{"id":m.id,"name":m.name,"backend":m.backend} for m in load_models(root/"models").values()
                 if m.kind=="llm" and m.backend in ("demo","ollama") and not m.name.lower().endswith(("-cloud",":cloud"))]
         return {"version":__version__,"skills":skills,"models":models,"network":"disabled"}
+    if action=="trainer_hardware": return trainer.hardware(root)
     if action=="design":
         app=Orchestrator(root)
         title=_text(data.get("title"),160)
@@ -180,6 +181,11 @@ def dispatch(root,data):
     sid=_text(data.get("skill"),80)
     _skill(root,sid)
     if action=="detail": return detail(root,sid)
+    if action=="trainer_status": return trainer.manager(root).info(sid)
+    if action=="trainer_start":
+        if data.get("confirm") is not True: raise ValueError("Confirme o treinamento local.")
+        return trainer.manager(root).start(sid,data)
+    if action=="trainer_cancel": return trainer.manager(root).cancel(sid)
     if action=="instructions":
         local=folder(root,sid)
         if not under(root.resolve(),local/".local.json").is_file() or under(root.resolve(),local/".package.json").exists():
@@ -283,4 +289,5 @@ def run(root,port=0,open_browser=True):
         if open_browser: webbrowser.open(url)
         try: server.serve_forever()
         except KeyboardInterrupt: pass
+        finally: trainer.manager(root).close()
     return 0

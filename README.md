@@ -1,6 +1,6 @@
 # Arandu
 
-Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.15**.
+Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.16**.
 
 ## Executar
 Python 3.11 ou superior e uv. A instalação padrão inclui pypdf e utiliza uv.lock.
@@ -321,3 +321,35 @@ O navegador abre uma página em 127.0.0.1, com porta automática. Para indicar u
 - Configuração: instruções e controle opt-in de memória.
 
 Os arquivos do Studio são HTML, CSS e JS locais em `skills/studio/`; o servidor e as ações autorizadas são implementados em `core/studio.py` e não importam código de skills baixadas. O Studio é explicitamente selecionado (manual_only) e não participa do roteamento automático. Versões anteriores podem rejeitar manifestos/pacotes que incluam o novo campo opcional. O código estático do Studio não entra em pacotes .arandu, assim como datasets, índices e memórias. Use o Studio em uma sessão de usuário confiável. Não há autenticação multiusuário, sandbox, descoberta P2P ou monitoramento de GPU nesta versão.
+
+## Arandu Trainer (v0.0.16)
+
+O Studio agora inicia um worker PEFT local para treinar adapters, sem modificar os pesos-base. A tela Treinamento apresenta seleção de snapshot, checkpoint, LoRA ou QLoRA, dispositivo, hiperparâmetros, progresso, loss, VRAM alocada pelo worker, RAM disponível e telemetria NVIDIA quando nvidia-smi está instalado. O ambiente principal continua leve; o treinador usa uma venv independente. A instalação de dependências e o download de pesos são ações explícitas do operador e podem consumir vários GB.
+
+### Instalação opcional (NVIDIA, Windows ou Linux)
+
+No diretório do projeto:
+
+    uv venv --python 3.11 .trainer-venv
+    uv pip install --python .trainer-venv --index-url https://download.pytorch.org/whl/cu126 torch==2.8.0
+    uv pip install --python .trainer-venv -r trainer-requirements.txt
+
+Essa é uma configuração inicial de referência CUDA 12.6. Confira o driver e a arquitetura da GPU; as bibliotecas e wheels variam por sistema. A versão do Torch acima tem wheel cu126; não é garantia de compatibilidade com sua GPU. O worker testa uma operação CUDA antes de carregar o modelo e QLoRA exige bitsandbytes funcional. Para CPU, instale a wheel CPU no lugar da CUDA usando `--index-url https://download.pytorch.org/whl/cpu`, selecione LoRA/CPU e use um modelo pequeno. As dependências opcionais do ambiente de treinamento são intervalos em trainer-requirements.txt, não estão no lock do ambiente principal; para reproduzir uma instalação, guarde também a saída de `uv pip freeze --python .trainer-venv`. O ambiente principal continua instalado por `uv sync --locked`.
+
+### Checkpoint local
+
+O modelo de inferência do Ollama (geralmente GGUF) não é suficiente para o treino. Coloque um checkpoint Hugging Face Instruct **confiável, não quantizado, com safetensors, arquivos de configuração e tokenizer** em `models/qwen/weights/` (Qwen2/Qwen3) ou `models/llama/weights/` (Llama). Arquivos diretamente na pasta, sem links ou código remoto. O diretório .cache de download é ignorado. Por exemplo, se você autorizar acesso externo, pode obter um checkpoint pequeno para teste inicial:
+
+    uvx --from huggingface_hub hf download Qwen/Qwen2.5-1.5B-Instruct --include "*.safetensors" "*.json" "*.jinja" "*.txt" "*.model" --local-dir models/qwen/weights
+
+Confirme origem e licença; mantenha checkpoint e arquivos privados fora do Git. Não há downloads automáticos durante treinamento. Referências: https://pytorch.org/get-started/previous-versions/ e https://huggingface.co/docs/bitsandbytes/main/installation .
+
+### Treinar e avaliar
+
+1. Abra `uv run --locked python main.py studio`, escolha uma skill especialista, adicione exemplos de treinamento e validação revisados e exporte o snapshot.
+2. Verifique hardware e selecione checkpoint, snapshot e método. Comece com rank 8, 512 tokens, 1 época, acumulação 4 e taxa 0.0002. São valores iniciais, não otimizados. QLoRA usa NF4 e double quantization via bitsandbytes, FP16 em CUDA (não BF16 na Pascal); LoRA usa pesos congelados com FP16 CUDA ou FP32 CPU. O usuário precisa confirmar a operação.
+3. O worker verifica a arquitetura (Llama/Qwen), formato do dataset, prefixo do chat template, limite de contexto sem truncamento, hashes dos arquivos-base e executa treino supervisionado com loss apenas nos tokens da resposta. Microbatch 1, acumulação configurável e AdamW apenas sobre parâmetros de adapter. Não garante que um modelo de 3B caiba em 11 GB; comece menor e não use outros processos intensivos em GPU durante o treino.
+4. A perda de validação (média por exemplo) e a resposta determinística à primeira pergunta de validação são obtidas antes e depois. A interface exibe loss por etapa e comparação; resultados não provam precisão ou generalização. O treino pode ser cancelado e não possui retomada automática.
+5. Após conclusão, a pasta `skills/<skill>/adapter/run-.../` contém adapter_config.json, adapter_model.safetensors e report.json com hashes SHA-256 dos arquivos-base/tokenizer, parâmetros, versões e comparação. O tokenizer e modelo-base não são copiados nem modificados. O adapter exige o checkpoint original compatível para ser utilizado. A v0.0.16 não carrega adapters automaticamente no orquestrador/Ollama e não os inclui em pacotes .arandu; a avaliação do worker é a primeira utilização, em memória, do adapter recém-treinado.
+
+O treinamento executa em processo local separado e offline por configuração das bibliotecas (não é um sandbox de rede). Apenas um treinamento por projeto, com trava `data/trainer.lock`. Ao cancelar, os artefatos incompletos não são publicados; fechamento normal do Studio encerra o worker. Depois de uma interrupção abrupta, confirme no Gerenciador de Tarefas que não há processo do treinador ativo antes de remover manualmente a trava. Relatórios, staging, datasets e adapters ficam privados e em claro, fora de Git, Docker e pacotes. Não use dados pessoais ou sigilosos sem autorização, revisão e política de retenção.
