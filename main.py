@@ -8,7 +8,7 @@ from core import __version__
 from core.orchestrator import Orchestrator
 from core.knowledge import rebuild, retrieve, knowledge_paths, index_status, pdf_diagnostics, lookup_terms
 from core.rag import answer, sources_for
-from core import hybrid
+from core import hybrid, memory, skill_storage
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="arandu", description="Arandu: inteligência local e modular")
@@ -24,6 +24,24 @@ def main(argv=None):
         command.add_argument("--skill", default="auto")
         if name == "ask":
             command.add_argument("--explain", action="store_true", help="Exibir metadados do plano em stderr")
+    skills = sub.add_parser("skill", help="Recursos locais da skill")
+    skills_sub = skills.add_subparsers(dest="skill_command", required=True)
+    for action in ("resources","migrate"):
+        command = skills_sub.add_parser(action)
+        command.add_argument("--skill", required=True)
+    mem = sub.add_parser("memory", help="Gerenciar memória persistente por skill")
+    mem_sub = mem.add_subparsers(dest="memory_command", required=True)
+    for action in ("status","enable","disable","add","list","update","remove","clear"):
+        command = mem_sub.add_parser(action)
+        command.add_argument("--skill", required=True)
+        if action in ("update","remove"):
+            command.add_argument("id", type=int)
+        if action in ("add","update"):
+            command.add_argument("text", nargs="?")
+            command.add_argument("--stdin", action="store_true")
+            command.add_argument("--kind", choices=("note","preference"), default="note")
+        if action=="clear":
+            command.add_argument("--yes", action="store_true")
     rag = sub.add_parser("rag", help="Consultar uma biblioteca de conhecimento local")
     rag_sub = rag.add_subparsers(dest="rag_command", required=True)
     for action in ("index", "status", "search", "ask", "glossary", "chat", "embed"):
@@ -41,6 +59,7 @@ def main(argv=None):
             command.add_argument("--context", default="", help="Contexto anterior da conversa")
         if action == "chat":
             command.add_argument("--limit", type=int, default=4)
+            command.add_argument("--remember", action="store_true", help="Gravar perguntas na memória de uma skill explícita")
         if action == "glossary":
             command.add_argument("acronyms", nargs="+", help="Uma a oito siglas")
     args = parser.parse_args(argv)
@@ -52,11 +71,39 @@ def main(argv=None):
                 print(f"model {model.id}: {model.kind} / {model.backend}")
             for skill in app.skills.values():
                 print(f"skill {skill.id}: {skill.title}")
+        elif args.command in ("memory","skill"):
+            skill=app.skills.get(args.skill)
+            if not skill or skill.permissions:
+                raise PermissionError("Skill não encontrada ou não autorizada.")
+            if args.command=="skill":
+                result=skill_storage.migrate(root,args.skill) if args.skill_command=="migrate" else skill_storage.resource_paths(root,args.skill)
+            else:
+                action=args.memory_command
+                if action in ("enable","disable"):
+                    result=memory.set_enabled(root,args.skill,action=="enable")
+                elif action=="status":
+                    result=memory.status(root,args.skill)
+                elif action=="list":
+                    result=memory.entries(root,args.skill)
+                elif action in ("add","update"):
+                    if args.stdin == (args.text is not None):
+                        raise ValueError("Informe o texto ou --stdin, não ambos.")
+                    value=sys.stdin.read(memory.MAX_TEXT+1) if args.stdin else args.text
+                    result=memory.add(root,args.skill,value,args.kind) if action=="add" else memory.update(root,args.skill,args.id,value,args.kind)
+                elif action=="remove":
+                    result=memory.remove(root,args.skill,args.id)
+                else:
+                    if not args.yes:
+                        raise ValueError("Para apagar todos os registros desta skill, use --yes.")
+                    result=memory.clear(root,args.skill)
+            print(json.dumps(result,ensure_ascii=False,indent=2))
         elif args.command == "rag":
             skill = app.skills.get(args.skill)
             if not (args.skill == "auto" and args.rag_command in ("ask", "chat")) and (not skill or skill.permissions):
                 raise PermissionError("Skill não encontrada ou não autorizada para RAG.")
             if args.rag_command == "chat":
+                if args.remember and (args.skill == "auto" or not memory.status(root,args.skill)["enabled"]):
+                    raise ValueError("--remember exige uma skill explícita com memória ativada.")
                 history = []
                 print("Chat RAG local. Digite sair ou /reset.")
                 while True:
@@ -76,6 +123,11 @@ def main(argv=None):
                         response = answer(app, prompt, args.model, args.skill, root, args.limit, "\n".join(history)[-8192:], args.retrieval)
                         print(json.dumps(asdict(response), ensure_ascii=False, indent=2))
                         history = (history + [prompt[-2048:]])[-4:]
+                        if args.remember:
+                            if len(prompt)<=memory.MAX_TEXT:
+                                memory.add(root,args.skill,prompt)
+                            else:
+                                print("Arandu: pergunta longa demais para memória; não foi salva.",file=sys.stderr)
                     except (ValueError, OSError, RuntimeError, PermissionError) as exc:
                         print(f"Arandu: {exc}", file=sys.stderr)
                 return 0

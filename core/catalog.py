@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 import re
+import os
 import tomllib
 
 VALID_ID = re.compile(r"[a-z0-9][a-z0-9_-]*")
@@ -22,10 +23,18 @@ class Skill:
     keywords: tuple[str, ...] = ()
     description: str = ""
 
-def _items(root: Path):
+def _items(root: Path, *, skills=False):
     root = root.resolve()
-    for path in sorted(root.rglob("manifest.toml")):
-        if not path.resolve().is_relative_to(root):
+    # Dentro de uma skill, recursos são dados, não pontos de instalação.
+    manifests = []
+    for directory, folders, files in os.walk(root, followlinks=False):
+        folders[:] = sorted(f for f in folders if not f.startswith(".") and not (Path(directory)/f).is_symlink())
+        if "manifest.toml" in files:
+            manifests.append(Path(directory)/"manifest.toml")
+            if skills:
+                folders.clear()
+    for path in sorted(manifests):
+        if path.is_symlink() or not path.resolve().is_relative_to(root):
             raise ValueError("Manifesto fora do catálogo")
         with path.open("rb") as stream:
             item = tomllib.load(stream)
@@ -53,7 +62,7 @@ def load_models(root: Path):
 
 def load_skills(root: Path):
     skills = {}
-    for item, folder in _items(root):
+    for item, folder in _items(root, skills=True):
         permissions = item.get("permissions", [])
         if not isinstance(permissions, list) or not all(isinstance(p, str) for p in permissions):
             raise ValueError("Permissões inválidas")
@@ -64,7 +73,7 @@ def load_skills(root: Path):
         if not isinstance(description, str) or len(description) > 4096:
             raise ValueError("Descrição de skill inválida")
         path = folder / "SKILL.md"
-        if not path.resolve().is_relative_to(folder.resolve()):
+        if path.is_symlink() or not path.resolve().is_relative_to(folder.resolve()):
             raise ValueError("Instruções fora da skill")
         if path.stat().st_size > 65536:
             raise ValueError("Skill muito grande")

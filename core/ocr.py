@@ -17,8 +17,11 @@ class OCRSettings:
     language: str = "por+eng"
     dpi: int = 200
 
-def settings(root):
-    path = root / "config" / "ocr.toml"
+def settings(root, skill=None):
+    from .skill_storage import folder, under
+    local = folder(root, skill) if skill else None
+    specific = under(root.resolve(), local/"config"/"ocr.toml") if local else None
+    path = specific if specific and specific.exists() else root / "config" / "ocr.toml"
     if not path.exists():
         return OCRSettings()
     with path.open("rb") as stream:

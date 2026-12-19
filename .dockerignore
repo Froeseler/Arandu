@@ -16,3 +16,8 @@ shared
 **/knowledge
 
 .venv
+**/index
+**/memory
+**/resources
+skills/**/config/ocr.toml
+**/.migration-*

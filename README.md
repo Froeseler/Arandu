@@ -1,6 +1,6 @@
 # Arandu
 
-Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.10**.
+Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.11**.
 
 ## Executar
 Python 3.11 ou superior e uv. A instalação padrão inclui pypdf e utiliza uv.lock.
@@ -164,3 +164,51 @@ No resultado retrieval, used=hybrid indica índice semântico consultado; semant
 O modo híbrido usa busca exata linear sobre vetores float32, com até 20.000 fragmentos e 4096 dimensões por vetor; ainda não existe busca aproximada HNSW, indexação incremental ou benchmark de latência. A configuração de model_id da seção [semantic] identifica também o modelo vetorial. Durante a construção o Ollama pode manter o modelo por dois minutos entre lotes; ao final solicita descarregamento. O uso explícito do modo híbrido consulta embeddings locais mesmo com --model demo, que continua sem geração de texto.
 
 O índice vetorial pode conter informação sensível derivada dos documentos. Os arquivos não entram no Git. Após excluir arquivos do acervo, reconstrua ou apague também o índice vetorial obsoleto; isso não garante eliminação forense. Não envie acervo para modelos em nuvem. A referência de cada trecho conserva arquivo, página, linhas e método de extração textual/OCR. API: https://docs.ollama.com/capabilities/embeddings.
+
+## Skills autocontidas e memória persistente (v0.0.11)
+Cada skill cadastrada passa a ser dona de seus documentos e recursos privados. Exemplo:
+
+```text
+skills/specialists/documents/
+├── manifest.toml
+├── SKILL.md
+├── config/
+│   ├── ocr.example.toml
+│   └── ocr.toml                 # opcional, criado pelo usuário
+├── knowledge/                   # documentos locais
+├── index/
+│   ├── knowledge.sqlite3        # texto, glossário, OCR
+│   └── knowledge.vectors.sqlite3 # BGE-M3
+├── memory/
+│   └── memory.sqlite3           # notas e preferências
+└── resources/                   # arquivos auxiliares privados, opcionais
+```
+
+Todas as pastas de dados são opcionais e criadas quando usadas; resources é uma pasta de organização, não executada nem automaticamente indexada. Modelos-base e infraestrutura de execução continuam comuns em models/ e core/. Skills podem possuir cópias independentes de arquivos e configuração. O catálogo não interpreta manifestos dentro de recursos de skills já cadastradas. OCR específico da skill em config/ocr.toml substitui o padrão global quando presente. Copie o arquivo ocr.example.toml da skill para ocr.toml para personalizar; o arquivo específico é ignorado pelo Git.
+
+A versão anterior continua funcionando com data/knowledge/<skill>/ e data/index/ enquanto knowledge/ da skill não existir. Para migrar sem perda:
+
+    uv run --locked python main.py skill resources --skill documents
+    uv run --locked python main.py skill migrate --skill documents
+    uv run --locked python main.py rag index --skill documents
+    uv run --locked python main.py rag embed --skill documents
+
+migrate **copia** os documentos legados; não sobrescreve destino existente, não apaga os originais e não copia índices derivados. Após conferir a cópia, remova o legado manualmente se desejar. Uma vez criada a pasta knowledge/ local, ela tem prioridade e alterações no legado deixam de ser lidas. Não remova a pasta nova sem avaliar se a antiga ainda existe, pois a compatibilidade pode reativar a base antiga. As bases novas ficam dentro da skill desde a primeira indexação.
+
+A memória persistente é local, independente, desativada inicialmente e controlada pelo usuário:
+
+    uv run --locked python main.py memory enable --skill documents
+    uv run --locked python main.py memory add --skill documents "Preferir explicações objetivas" --kind preference
+    uv run --locked python main.py memory add --skill documents "Treinamento de primeiros socorros"
+    uv run --locked python main.py memory list --skill documents
+    uv run --locked python main.py memory update --skill documents 1 "Utilizar respostas objetivas" --kind preference
+    uv run --locked python main.py memory remove --skill documents 1
+    uv run --locked python main.py memory disable --skill documents
+    uv run --locked python main.py memory clear --skill documents --yes
+    uv run --locked python main.py memory status --skill documents
+
+Notas são recuperadas por sobreposição lexical; preferências podem ser usadas mesmo sem termo coincidente. Até três registros por pergunta, no máximo 1000 caracteres por registro e 1000 registros por skill. A memória não é fonte factual do RAG, não alimenta o glossário e não é utilizada para escolher entre bases. Após a seleção, apenas a memória da skill escolhida é consultada. Não há aprendizado automático de pesos ou treinamento QLoRA. Por padrão, nenhuma pergunta ou resposta é gravada. Para lembrar perguntas explicitamente:
+
+    uv run --locked python main.py rag chat --skill documents --model qwen --remember --retrieval hybrid
+
+--remember exige uma skill manual e memória habilitada; salva perguntas de até 1000 caracteres, não respostas geradas. A memória comum da sessão (quatro perguntas) continua em RAM, inclusive durante roteamento automático. /reset apaga apenas o histórico da sessão; memory clear --yes apaga os registros persistentes da skill, mantendo seu estado ativado/desativado. Desativar não apaga registros. A remoção SQLite usa secure_delete, mas não fornece eliminação forense. Não há criptografia nem isolamento OS; não inclua segredos sem avaliar o ambiente, e use --stdin para reduzir exposição de uma nota no histórico do terminal.
