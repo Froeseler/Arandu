@@ -1,0 +1,4 @@
+# Ative após instalar Tesseract e os idiomas desejados.
+enabled = false
+language = "por+eng"
+dpi = 200
