@@ -5,6 +5,7 @@ from .catalog import load_models, load_skills
 from .runtime import Demo, Ollama
 from .routing import RoutePlan, choose_model, choose_skill
 from .security import authorize
+from .semantic import semantic_skill
 
 class Orchestrator:
     def __init__(self, root: Path, backends=None):
@@ -12,12 +13,24 @@ class Orchestrator:
         self.skills = load_skills(root / "skills")
         self.backends = {"demo": Demo(), "ollama": Ollama()} if backends is None else backends
         with (root / "config" / "routing.toml").open("rb") as stream:
-            order = tomllib.load(stream).get("model_order")
+            config = tomllib.load(stream)
+        order = config.get("model_order")
         if not isinstance(order, list) or not order or not all(isinstance(i, str) for i in order):
             raise ValueError("Ordem de modelos inválida")
         if len(set(order)) != len(order) or any(i not in self.models for i in order):
             raise ValueError("Ordem de modelos contém IDs inválidos ou repetidos")
         self.model_order = tuple(order)
+        semantic = config.get("semantic", {})
+        if not isinstance(semantic, dict):
+            raise ValueError("Configuração semântica inválida.")
+        self.semantic_enabled = semantic.get("enabled", False)
+        self.embedding_id = semantic.get("model_id", "bge-m3")
+        self.threshold = semantic.get("threshold", 0.55)
+        self.margin = semantic.get("margin", 0.05)
+        if (type(self.semantic_enabled) is not bool or not isinstance(self.embedding_id, str)
+                or type(self.threshold) not in (float, int) or not 0 <= self.threshold <= 1
+                or type(self.margin) not in (float, int) or not 0 < self.margin <= 1):
+            raise ValueError("Parâmetros semânticos inválidos.")
 
     def plan(self, prompt: str, model_id: str = "auto", skill_id: str = "auto") -> RoutePlan:
         if not prompt.strip() or len(prompt) > 32768:
@@ -31,11 +44,13 @@ class Orchestrator:
         # Bloquear skill sem permissão antes de qualquer descoberta.
         if skill.permissions:
             raise PermissionError("Skills com privilégios não são permitidas.")
+        installed = None
         if model_id == "auto":
             backend = self.backends.get("ollama")
             if backend is None:
                 raise ValueError("Backend Ollama indisponível. P2P desativado.")
-            model = choose_model(self.models, backend.installed_models(), self.model_order)
+            installed = backend.installed_models()
+            model = choose_model(self.models, installed, self.model_order)
             model_reason = "installed_preference"
         elif model_id in self.models:
             model, model_reason = self.models[model_id], "explicit"
@@ -44,6 +59,30 @@ class Orchestrator:
         authorize(skill, model)
         if model.backend not in self.backends:
             raise ValueError("Backend indisponível")
+        # Apenas em consultas sem correspondência inequívoca e no backend real.
+        if (skill_id == "auto" and skill_reason != "keyword_match"
+                and model.backend == "ollama" and self.semantic_enabled):
+            embedding = self.models.get(self.embedding_id)
+            local = self.backends.get("ollama")
+            try:
+                if (embedding is None or embedding.kind != "embedding"
+                        or embedding.backend != "ollama" or local is None
+                        or embedding.name.lower().endswith(("-cloud", ":cloud"))):
+                    skill_reason = "semantic_unavailable"
+                else:
+                    if installed is None:
+                        installed = local.installed_models()
+                    if embedding.name not in installed:
+                        skill_reason = "semantic_unavailable"
+                    else:
+                        skill, skill_reason = semantic_skill(
+                            prompt, self.skills, lambda texts: local.embed(embedding.name, texts),
+                            self.threshold, self.margin)
+            except (RuntimeError, ValueError, TypeError, OverflowError):
+                # Falha de classificação não impede a consulta local pela skill geral.
+                skill = self.skills["general"]
+                skill_reason = "semantic_error"
+            authorize(skill, model)
         return RoutePlan(model.id, skill.id, skill_reason, model_reason)
 
     def ask(self, prompt: str, model_id: str = "auto", skill_id: str = "auto") -> str:

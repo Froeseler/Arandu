@@ -5,3 +5,6 @@ Docker Compose demonstra execução sem rede e sem privilégios adicionais, mas 
 Nunca use documentos reais como fixtures. Antes de compartilhar um adapter, avalie risco de memorização de dados. A pasta shared não significa autorização automática para publicar. Evite colocar qualquer informação privada em arquivos rastreados, mesmo com .gitignore.
 
 O plano de roteamento contém somente IDs e códigos de decisão e não é persistido. A descoberta automática envia GET /api/tags sem conteúdo da pergunta. A filtragem de indicadores de nuvem não é prova de execução física local: configure Ollama confiável sem recursos de nuvem. O núcleo não inicia conexões P2P. `--stdin` reduz a exposição do prompt como argumento, mas não torna a entrada ou resposta confidencial por si só.
+
+
+Na v0.0.3, o roteamento semântico envia a consulta e descrições declarativas de skills ao serviço de embeddings Ollama no loopback, sem proxy/redirecionamento; os vetores só são mantidos em memória pelo Arandu e não compõem o plano. Isso não comprova que um serviço Ollama modificado ou configurado para nuvem não encaminhe dados. Desative semantic.enabled em config/routing.toml ou escolha uma skill explícita para não usar embeddings. Limiares de similaridade não são controles de segurança. A política de permissões continua obrigatória.

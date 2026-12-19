@@ -13,7 +13,7 @@ FILES = (
     "main.py", "pyproject.toml", "compose.yaml", "Dockerfile",
     "AGENTS.md", "README.md", ".gitignore", ".dockerignore",
     "core/__init__.py", "core/catalog.py", "core/orchestrator.py",
-    "core/runtime.py", "core/security.py", "core/routing.py",
+    "core/runtime.py", "core/security.py", "core/routing.py", "core/semantic.py", "tests/test_semantic.py",
     "config/routing.toml", "tests/test_routing.py", "docs/ARCHITECTURE.md",
     "docs/SECURITY.md", "tests/test_core.py", "native/README.md",
     "models/demo/manifest.toml", "models/llama/manifest.toml",

@@ -1,6 +1,7 @@
 """Adaptadores de inferência; apenas demonstração e Ollama no loopback."""
 from typing import Protocol
 import json
+import math
 import urllib.request
 
 class Backend(Protocol):
@@ -40,6 +41,35 @@ class Ollama:
             return names
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise RuntimeError("Não foi possível consultar os modelos do Ollama local. P2P desativado.") from exc
+
+    def embed(self, model: str, inputs: list[str]) -> list[list[float]]:
+        if not inputs or len(inputs) > 65 or any(not isinstance(t, str) or not t.strip() for t in inputs):
+            raise ValueError("Entradas de embeddings inválidas")
+        if model.lower().endswith(("-cloud", ":cloud")):
+            raise PermissionError("Embeddings em nuvem desativados.")
+        body = json.dumps({"model": model, "input": inputs, "truncate": False,
+                           "keep_alive": "0s"}).encode("utf-8")
+        req = urllib.request.Request("http://127.0.0.1:11434/api/embed", data=body,
+                                     headers={"Content-Type": "application/json"})
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        try:
+            with opener.open(req, timeout=120) as response:
+                raw = response.read(16 * 1024 * 1024 + 1)
+            if len(raw) > 16 * 1024 * 1024:
+                raise ValueError("Resposta de embeddings grande demais")
+            vectors = json.loads(raw)["embeddings"]
+            if not isinstance(vectors, list) or len(vectors) != len(inputs):
+                raise ValueError("Quantidade de embeddings inválida")
+            dim = len(vectors[0]) if isinstance(vectors[0], list) else 0
+            if not 1 <= dim <= 8192 or any(
+                not isinstance(v, list) or len(v) != dim or
+                any(type(x) not in (int, float) or not math.isfinite(x) for x in v)
+                for v in vectors
+            ):
+                raise ValueError("Formato de embeddings inválido")
+            return vectors
+        except (OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
+            raise RuntimeError("Embeddings locais indisponíveis ou inválidos.") from exc
 
     def generate(self, model: str, instructions: str, prompt: str) -> str:
         body = json.dumps({"model": model, "stream": False, "messages": [

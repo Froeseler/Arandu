@@ -1,5 +1,5 @@
 schema_version = 1
 id = "bge-m3"
-name = "bge-m3"
+name = "bge-m3:latest"
 kind = "embedding"
-backend = "pending"
+backend = "ollama"

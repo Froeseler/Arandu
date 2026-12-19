@@ -1,2 +1,9 @@
 # Ordem de preferência local; não é uma classificação de qualidade.
 model_order = ["qwen", "llama"]
+
+[semantic]
+enabled = true
+model_id = "bge-m3"
+# Heurísticas iniciais, não probabilidades; calibrar com exemplos reais.
+threshold = 0.55
+margin = 0.05
