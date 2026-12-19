@@ -6,5 +6,6 @@
 - Mantenha os pesos-base separados dos adapters. Valide compatibilidade de arquitetura, versão e tokenizer antes de carregar LoRA.
 - Preserve os contratos de manifesto e de backend. Alterações incompatíveis exigem versionamento.
 - Python primeiro; C++ somente após medição do gargalo. Treinamento pode permanecer em Python.
-- Antes de cada mudança, leia docs/ARCHITECTURE.md. Rode python -m unittest discover -s tests -v.
+- Antes de cada mudança, leia docs/ARCHITECTURE.md. Rode uv sync --locked e uv run --locked python -m unittest discover -s tests -v.
 - Crie branches por responsabilidade. Não afirme que funções futuras estão implementadas. Testes usam dados sintéticos.
+- Use uv como padrão para dependências; versione uv.lock junto com pyproject.toml e não edite o lock manualmente. Não crie um lock vazio.

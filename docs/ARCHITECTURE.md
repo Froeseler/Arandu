@@ -35,3 +35,7 @@ A consulta verifica um snapshot em memória de caminhos relativos e SHA-256 dos 
 
 ## PDF textual v0.0.6
 core/pdf_reader.py usa pypdf opcional e produz páginas físicas numeradas e texto extraído. O snapshot guarda bytes de PDFs e SHA-256 sem extrair novamente enquanto o índice está atualizado. Na reconstrução, cada página é fragmentada independentemente, armazenando page e linhas extraídas no índice FTS5 schema 3. index_meta guarda pdf_summary (páginas totais e páginas sem texto por arquivo). Esquemas anteriores são reconstruídos; consulta avisa se o acervo contém páginas sem texto, não executa OCR. Contrato de Passage recebe page opcional, sem alterar parâmetros anteriores. A extração tem limites de arquivos, páginas, conteúdo e texto; não é isolada em processo.
+
+
+## Ambiente v0.0.7
+uv é o gerenciador padrão no host. pyproject.toml declara pypdf como dependência padrão, mantendo extra pdf vazio para compatibilidade com instruções anteriores. uv.lock é gerado pelo uv e versionado. O módulo PDF continua carregando pypdf sob demanda, permitindo execução apenas TXT/Markdown fora do ambiente padrão. Docker permanece demonstração sem dependências e sem rede.

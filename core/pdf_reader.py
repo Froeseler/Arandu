@@ -10,7 +10,7 @@ def extract_pdf(raw: bytes):
     try:
         from pypdf import PdfReader
     except ImportError as exc:
-        raise RuntimeError('Suporte a PDF não instalado. Execute: python -m pip install "pypdf>=6.21.4,<7"') from exc
+        raise RuntimeError('Suporte a PDF não instalado. Execute: uv sync --locked') from exc
     try:
         reader = PdfReader(BytesIO(raw), strict=False)
         if reader.is_encrypted:
