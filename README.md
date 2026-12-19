@@ -1,6 +1,6 @@
 # Arandu
 
-Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.7**.
+Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.8**.
 
 ## Executar
 Python 3.11 ou superior e uv. A instalação padrão inclui pypdf e utiliza uv.lock.
@@ -83,7 +83,7 @@ A resposta JSON retorna answer, status e sources com título relativo do arquivo
 
 
 ## Atualização automática (v0.0.5)
-Antes de cada pesquisa RAG, o Arandu calcula uma impressão SHA-256 dos caminhos relativos e conteúdos dos arquivos elegíveis da biblioteca solicitada. Se o índice não existir, estiver em formato v1/v2 ou o conteúdo tiver mudado, ele é reconstruído por inteiro em arquivo temporário e substituído após sucesso. Se o conteúdo não mudou, o índice é reaproveitado. Falhas de leitura ou atualização interrompem a consulta; o índice antigo não é usado como fallback.
+Antes de cada pesquisa RAG, o Arandu calcula uma impressão SHA-256 dos caminhos relativos e conteúdos dos arquivos elegíveis da biblioteca solicitada. Se o índice não existir, estiver em formato anterior ou o conteúdo tiver mudado, ele é reconstruído por inteiro em arquivo temporário e substituído após sucesso. Se o conteúdo não mudou, o índice é reaproveitado. Falhas de leitura ou atualização interrompem a consulta; o índice antigo não é usado como fallback.
 Não há monitor contínuo nem atualização incremental por documento; a verificação ocorre sob demanda e lê os arquivos (até 128 MiB brutos desde v0.0.6), sem GPU, sem LLM e sem envio de dados. Arquivos de versões futuras são preservados. O comando status verifica o acervo sem reconstruir:
 
     uv run --locked python main.py rag status --skill documents
@@ -101,9 +101,24 @@ Copie o PDF autorizado para `data/knowledge/documents/` e consulte normalmente:
     uv run --locked python main.py rag status
 
 As fontes de PDF têm page (página física de 1 em diante, não rótulo impresso) e linhas relativas ao texto extraído daquela página. Fragmentos não atravessam páginas. Em textos simples page é null. O status inclui pdf_summary e pages_without_text. Consultas avisam em stderr quando há páginas sem texto extraído; isso pode indicar digitalização ou simplesmente páginas vazias. OCR não está disponível; PDFs criptografados não são suportados.
-O limite inicial é 2000 páginas por PDF (10.000 no acervo), 32 MiB por PDF e 8 MiB de texto extraído por PDF; arquivos acima de qualquer limite devem ser reduzidos/fragmentados. Não há limite de 300 páginas. Os limites de entrada e de texto extraído não são garantias de memória: o parser pode descomprimir conteúdo antes da verificação. Use somente PDFs confiáveis. Ainda não há sandbox de parser, OCR, reconhecimento de tabelas ou garantia de ordem de leitura; não indexe PDFs externos não confiáveis. Índices v1/v2 são reconstruídos automaticamente na próxima consulta. Fonte: https://pypdf.readthedocs.io/en/stable/user/extract-text.html.
+O limite inicial é 2000 páginas por PDF (10.000 no acervo), 32 MiB por PDF e 8 MiB de texto extraído por PDF; arquivos acima de qualquer limite devem ser reduzidos/fragmentados. Não há limite de 300 páginas. Os limites de entrada e de texto extraído não são garantias de memória: o parser pode descomprimir conteúdo antes da verificação. Use somente PDFs confiáveis. Ainda não há sandbox de parser, OCR, reconhecimento de tabelas ou garantia de ordem de leitura; não indexe PDFs externos não confiáveis. Índices anteriores são reconstruídos automaticamente na próxima consulta. Fonte: https://pypdf.readthedocs.io/en/stable/user/extract-text.html.
 
 
 ## Ambiente de desenvolvimento (v0.0.7)
 O gerenciador oficial do Arandu é uv. pyproject.toml declara dependências e uv.lock fixa versões e hashes dos artefatos. Clone ou atualize o repositório, rode `uv sync --locked` e execute comandos com `uv run --locked python main.py`. Não é necessário ativar a .venv nem instalar pacotes globalmente.
 Para mudar dependências, use uv add/remove e versionar pyproject.toml e uv.lock juntos. Não edite o lock manualmente. O Docker Compose continua sendo apenas demonstração isolada, sem instalação dessas dependências nem acesso ao acervo.
+
+ 
+## Glossário contextual de siglas (v0.0.8)
+Na indexação de TXT, Markdown e texto extraído de PDF, o Arandu procura definições explícitas em uma linha, por exemplo:
+- RCP significa reanimação cardiopulmonar.
+- Reanimação Cardiopulmonar (RCP).
+- RCP — Reanimação Cardiopulmonar.
+
+Consulte uma ou mais siglas diretamente no SQLite, sem LLM:
+
+    uv run --locked python main.py rag glossary RCP CBMMG
+    uv run --locked python main.py rag ask "Qual o significado de RCP?"
+
+Para perguntas diretas que correspondam aos padrões de significado de sigla, o retorno é determinístico: acronym_defined, acronym_conflict ou undefined_acronym. Não consulta o Ollama nesses casos; exibe as definições da biblioteca e fontes. Definições iguais após normalização de caixa, acentos e espaços são agrupadas; até oito significados distintos por sigla são exibidos, indicando quando há mais. A falta de definição explícita não prova que a sigla não tenha um significado. Uma pergunta normal de RAG inclui até quatro siglas maiúsculas detectadas na consulta e até duas definições de cada uma no contexto do modelo, além das fontes lexicais.
+O índice schema 4 é reconstruído automaticamente após a atualização. Cada definição guarda o trecho, arquivo, página física (PDF) e linhas extraídas. A extração por padrões é heurística: não interpreta semântica, não reconhece todas as formas, pode confundir rótulos e pode perder definições quebradas em várias linhas ou tabelas. Conflitos de texto não necessariamente são contradições semânticas. Consulte a fonte original, especialmente em aplicações críticas. Não há expansão por conhecimento geral para perguntas diretas reconhecidas.

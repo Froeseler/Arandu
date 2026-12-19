@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 from core import __version__
 from core.orchestrator import Orchestrator
-from core.knowledge import rebuild, retrieve, knowledge_paths, index_status, pdf_diagnostics
+from core.knowledge import rebuild, retrieve, knowledge_paths, index_status, pdf_diagnostics, lookup_terms
 from core.rag import answer, sources_for
 
 def main(argv=None):
@@ -25,7 +25,7 @@ def main(argv=None):
             command.add_argument("--explain", action="store_true", help="Exibir metadados do plano em stderr")
     rag = sub.add_parser("rag", help="Consultar uma biblioteca de conhecimento local")
     rag_sub = rag.add_subparsers(dest="rag_command", required=True)
-    for action in ("index", "status", "search", "ask"):
+    for action in ("index", "status", "search", "ask", "glossary"):
         command = rag_sub.add_parser(action)
         command.add_argument("--skill", default="documents")
         if action in ("search", "ask"):
@@ -34,6 +34,8 @@ def main(argv=None):
             command.add_argument("--limit", type=int, default=4)
         if action == "ask":
             command.add_argument("--model", default="auto")
+        if action == "glossary":
+            command.add_argument("acronyms", nargs="+", help="Uma a oito siglas")
     args = parser.parse_args(argv)
     try:
         root = Path(__file__).resolve().parent
@@ -52,6 +54,8 @@ def main(argv=None):
                 result["directory"] = str(knowledge_paths(root, args.skill)[0])
             elif args.rag_command == "status":
                 result = index_status(root, args.skill)
+            elif args.rag_command == "glossary":
+                result = lookup_terms(root, args.skill, [a.upper() for a in args.acronyms])
             else:
                 if args.stdin == (args.prompt is not None):
                     raise ValueError("Informe uma pergunta ou use --stdin, não ambos.")
@@ -60,7 +64,7 @@ def main(argv=None):
                     result = sources_for(retrieve(root, args.skill, prompt, args.limit))
                 else:
                     result = asdict(answer(app, prompt, args.model, args.skill, root, args.limit))
-            if args.rag_command in ('search', 'ask'):
+            if args.rag_command in ('search', 'ask', 'glossary'):
                 diagnostics = pdf_diagnostics(root, args.skill)
                 empty = sum(len(d['pages_without_text']) for d in diagnostics)
                 if empty:

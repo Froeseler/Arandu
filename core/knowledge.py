@@ -10,6 +10,7 @@ import tempfile
 from .catalog import VALID_ID
 from .routing import tokens
 from .pdf_reader import extract_pdf
+from .terminology import extract_definitions, normalize, ACRONYM_RE
 
 MAX_FILES = 200
 MAX_FILE_BYTES = 2 * 1024 * 1024
@@ -19,7 +20,8 @@ MAX_TOTAL_EXTRACTED = 32 * 1024 * 1024
 MAX_TOTAL_PDF_PAGES = 10000
 MAX_CHUNKS = 20000
 CHUNK_CHARS = 1300
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+MAX_DEFINITIONS = 20000
 STOP = set("a o as os de da do das dos em e com por para que qual quais como um uma se no na nos nas ao aos sobre me explique fale analise informe significado".split())
 
 @dataclass(frozen=True)
@@ -130,10 +132,10 @@ def _metadata(index: Path) -> dict | None:
                 raise ValueError("Índice de versão mais recente; atualize o Arandu antes de consultar.")
             if version != SCHEMA_VERSION:
                 return None
-            row = db.execute("SELECT fingerprint, files, passages, pdf_summary FROM index_meta WHERE id=1").fetchone()
+            row = db.execute("SELECT fingerprint, files, passages, pdf_summary, definitions FROM index_meta WHERE id=1").fetchone()
             if row is None:
                 return None
-            return {"fingerprint": row[0], "files": row[1], "passages": row[2], "pdf_summary": json.loads(row[3])}
+            return {"fingerprint": row[0], "files": row[1], "passages": row[2], "pdf_summary": json.loads(row[3]), "definitions": row[4]}
     except (sqlite3.Error, TypeError, json.JSONDecodeError):
         return None
 
@@ -146,11 +148,14 @@ def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerpri
     extracted = 0
     pdf_summary = []
     total_pages = 0
+    definition_count = 0
     try:
         with closing(sqlite3.connect(temporary)) as db, db:
             db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             db.execute("CREATE VIRTUAL TABLE passages USING fts5(source UNINDEXED, first_line UNINDEXED, last_line UNINDEXED, page UNINDEXED, body, tokenize='unicode61 remove_diacritics 2')")
-            db.execute("CREATE TABLE index_meta(id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, files INTEGER NOT NULL, passages INTEGER NOT NULL, pdf_summary TEXT NOT NULL)")
+            db.execute("CREATE TABLE index_meta(id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, files INTEGER NOT NULL, passages INTEGER NOT NULL, pdf_summary TEXT NOT NULL, definitions INTEGER NOT NULL)")
+            db.execute("CREATE TABLE terminology(acronym TEXT NOT NULL, expansion TEXT NOT NULL, normalized TEXT NOT NULL, source TEXT NOT NULL, page INTEGER, first_line INTEGER NOT NULL, last_line INTEGER NOT NULL, excerpt TEXT NOT NULL)")
+            db.execute("CREATE INDEX terminology_acronym ON terminology(acronym, normalized)")
             for document in documents:
                 is_pdf = document.pdf_bytes is not None
                 pages = extract_pdf(document.pdf_bytes) if is_pdf else [(None, document.text)]
@@ -166,6 +171,12 @@ def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerpri
                         summary["pages"] += 1
                         if not text.strip():
                             summary["pages_without_text"].append(page)
+                    for definition in extract_definitions(text):
+                        definition_count += 1
+                        if definition_count > MAX_DEFINITIONS:
+                            raise ValueError("Limite de definições de siglas excedido.")
+                        db.execute("INSERT INTO terminology VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                   (definition.acronym, definition.expansion, normalize(definition.expansion), document.source, page, definition.first_line, definition.last_line, definition.excerpt))
                     for passage in chunk_text(document.source, text, page):
                         count += 1
                         if count > MAX_CHUNKS:
@@ -174,14 +185,14 @@ def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerpri
                                    (passage.source, passage.first_line, passage.last_line, passage.page, passage.text))
                 if is_pdf:
                     pdf_summary.append(summary)
-            db.execute("INSERT INTO index_meta VALUES (1, ?, ?, ?, ?)",
-                       (fingerprint, len(documents), count, json.dumps(pdf_summary, ensure_ascii=False)))
+            db.execute("INSERT INTO index_meta VALUES (1, ?, ?, ?, ?, ?)",
+                       (fingerprint, len(documents), count, json.dumps(pdf_summary, ensure_ascii=False), definition_count))
         os.replace(temporary, index)
     except sqlite3.Error as exc:
         raise RuntimeError("Não foi possível criar o índice SQLite/FTS5.") from exc
     finally:
         Path(temporary).unlink(missing_ok=True)
-    return {"skill_id": skill, "files": len(documents), "passages": count, "index_state": "rebuilt", "pdf_summary": pdf_summary}
+    return {"skill_id": skill, "files": len(documents), "passages": count, "index_state": "rebuilt", "pdf_summary": pdf_summary, "definitions": definition_count}
 
 def rebuild(root: Path, skill: str) -> dict:
     source_dir, index = knowledge_paths(root, skill)
@@ -196,7 +207,7 @@ def ensure_index(root: Path, skill: str) -> dict:
     documents, fingerprint = scan(root, skill)
     previous = _metadata(index)
     if previous is not None and previous["fingerprint"] == fingerprint:
-        return {"skill_id": skill, "files": previous["files"], "passages": previous["passages"], "index_state": "current", "pdf_summary": previous["pdf_summary"]}
+        return {"skill_id": skill, "files": previous["files"], "passages": previous["passages"], "index_state": "current", "pdf_summary": previous["pdf_summary"], "definitions": previous["definitions"]}
     # Os textos do snapshot são os mesmos que geraram o hash.
     return _write_snapshot(root, skill, documents, fingerprint)
 
@@ -210,7 +221,8 @@ def index_status(root: Path, skill: str) -> dict:
         state = "current" if previous["fingerprint"] == fingerprint else "outdated"
     return {"skill_id": skill, "files": len(documents), "index_state": state,
             "passages": previous["passages"] if state == "current" else None,
-            "directory": str(source_dir), "pdf_summary": previous["pdf_summary"] if state == "current" else None}
+            "directory": str(source_dir), "pdf_summary": previous["pdf_summary"] if state == "current" else None,
+            "definitions": previous["definitions"] if state == "current" else None}
 
 def pdf_diagnostics(root: Path, skill: str) -> list[dict]:
     """Diagnóstico do índice já construído, sem nova leitura do acervo."""
@@ -241,3 +253,36 @@ def retrieve(root: Path, skill: str, query: str, limit: int = 4) -> list[Passage
     finally:
         if db is not None:
             db.close()
+
+
+def lookup_terms(root: Path, skill: str, acronyms: list[str], *, refresh: bool = True) -> dict:
+    """Consultar definições explícitas e conflitos de uma única biblioteca."""
+    if len(acronyms) > 8 or any(not ACRONYM_RE.fullmatch(a) for a in acronyms):
+        raise ValueError("Informe até oito siglas maiúsculas de 2 a 12 caracteres.")
+    if not acronyms:
+        return {}
+    _, index = knowledge_paths(root, skill)
+    if refresh:
+        ensure_index(root, skill)
+    results = {}
+    try:
+        with closing(sqlite3.connect(index.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            db.execute("PRAGMA query_only = ON")
+            for acronym in dict.fromkeys(acronyms):
+                count = db.execute("SELECT COUNT(DISTINCT normalized) FROM terminology WHERE acronym=?", (acronym,)).fetchone()[0]
+                # Seleciona uma ocorrência por significado, com ordenação estável.
+                rows = db.execute("""SELECT expansion, source, page, first_line, last_line, excerpt
+                    FROM terminology WHERE rowid IN (
+                      SELECT MIN(rowid) FROM terminology WHERE acronym=? GROUP BY normalized
+                    ) ORDER BY normalized LIMIT 8""", (acronym,)).fetchall()
+                results[acronym] = {
+                    "status": "unknown" if not count else "defined" if count == 1 else "conflict",
+                    "distinct_meanings": count, "truncated": count > len(rows),
+                    "definitions": [
+                        {"expansion": a, "source": b, "page": c, "first_line": d,
+                         "last_line": e, "excerpt": f} for a,b,c,d,e,f in rows
+                    ],
+                }
+    except sqlite3.Error as exc:
+        raise RuntimeError("Não foi possível consultar o glossário local.") from exc
+    return results

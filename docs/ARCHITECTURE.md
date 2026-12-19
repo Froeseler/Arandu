@@ -39,3 +39,8 @@ core/pdf_reader.py usa pypdf opcional e produz páginas físicas numeradas e tex
 
 ## Ambiente v0.0.7
 uv é o gerenciador padrão no host. pyproject.toml declara pypdf como dependência padrão, mantendo extra pdf vazio para compatibilidade com instruções anteriores. uv.lock é gerado pelo uv e versionado. O módulo PDF continua carregando pypdf sob demanda, permitindo execução apenas TXT/Markdown fora do ambiente padrão. Docker permanece demonstração sem dependências e sem rede.
+
+
+## Terminologia v0.0.8
+core/terminology.py reconhece padrões explícitos em uma linha (marcadores verbais, separadores e parênteses) com alinhamento heurístico de letras para padrões ambíguos; não usa LLM. core/knowledge.py grava tabela terminology no SQLite schema 4 durante a mesma reconstrução atômica do acervo, com fonte, página, linhas e trecho. Normalização agrupa variantes de caixa/espaços/acentos, consulta agrupa significados por sigla na biblioteca selecionada.
+rag glossary retorna dados locais sem LLM. core/rag.py identifica intenções diretas de definição e responde deterministicamente, sinalizando conflito ou ausência. Para RAG geral, inclui glossário de siglas maiúsculas solicitadas no contexto JSON e associa IDs de fontes. Limites e heurísticas são conservadores; não são verificação semântica. OCR, definições em várias linhas, alias e desambiguação contextual avançada ainda não implementados.
