@@ -1,6 +1,6 @@
 # Arandu
 
-Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.4**.
+Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.5**.
 
 ## Executar
 Python 3.11 ou superior, sem dependências externas para o núcleo.
@@ -66,15 +66,25 @@ A seção [semantic] de config/routing.toml controla o uso e os limiares de simi
 
 ## Biblioteca local por skill (v0.0.4)
 O RAG é solicitado explicitamente com `rag`; `ask` normal mantém o comportamento anterior.
-1. Execute `python main.py rag index --skill documents` para criar a pasta de acervo.
-2. Copie arquivos .txt ou .md UTF-8 autorizados para `data/knowledge/documents/`.
-3. Reexecute o comando de indexação após cada alteração.
+1. Copie arquivos .txt ou .md UTF-8 autorizados para `data/knowledge/documents/` (a primeira consulta cria a pasta se não existir).
+2. Execute `rag search` ou `rag ask`: o índice é criado ou atualizado automaticamente.
+3. Use `rag status` para verificar o estado ou `rag index` para forçar a reconstrução.
 
     python main.py rag index --skill documents
     python main.py rag search "Qual o significado de RCP?" --skill documents
     python main.py rag ask "Qual o significado de RCP?" --skill documents --model qwen
     python main.py rag ask "Qual o significado de RCP?" --skill documents --model demo
 
-O índice SQLite FTS5 (requer Python com FTS5) é reconstruído por skill em `data/index/` e contém texto em claro; nem o acervo nem o índice entram no Git ou no contexto Docker padrão. Não aprova nem anonimiza conteúdo. Não use dados sensíveis sem revisar o ambiente local. Não indexamos PDF, Word, imagens ou OCR nesta versão. Reindexe após alterar ou remover documentos; índices antigos contêm instantâneos do conteúdo. Recriar o índice não garante eliminação forense.
+O índice SQLite FTS5 (requer Python com FTS5) é reconstruído por skill em `data/index/` e contém texto em claro; nem o acervo nem o índice entram no Git ou no contexto Docker padrão. Não aprova nem anonimiza conteúdo. Não use dados sensíveis sem revisar o ambiente local. Não indexamos PDF, Word, imagens ou OCR nesta versão. Na v0.0.5 a próxima consulta atualiza documentos alterados ou removidos; enquanto não houver consulta ou indexação, índices antigos contêm instantâneos do conteúdo. Recriar o índice não garante eliminação forense.
 A recuperação lexical usa palavras normalizadas e BM25; não é busca vetorial BGE-M3. Limites iniciais: 200 arquivos por skill, 2 MiB por arquivo, 32 MiB de entrada total, até 20.000 fragmentos, até seis fontes por pergunta. Nenhum trecho encontrado significa que não será chamada a geração. `rag search` funciona sem Ollama. O RAG é executado no host nesta versão; o Compose não monta data.
 A resposta JSON retorna answer, status e sources com título relativo do arquivo, faixa de linhas e texto. O código rejeita respostas sem referências [F1] ou com IDs desconhecidos, mas `cited_unverified` indica que a relação factual entre resposta e fonte ainda deve ser verificada. A sobreposição lexical não garante relevância e o modelo pode errar ou inventar afirmações. Consulte sempre os trechos recuperados.
+
+
+## Atualização automática (v0.0.5)
+Antes de cada pesquisa RAG, o Arandu calcula uma impressão SHA-256 dos caminhos relativos e conteúdos dos arquivos elegíveis da biblioteca solicitada. Se o índice não existir, estiver em formato v1 ou o conteúdo tiver mudado, ele é reconstruído por inteiro em arquivo temporário e substituído após sucesso. Se o conteúdo não mudou, o índice é reaproveitado. Falhas de leitura ou atualização interrompem a consulta; o índice antigo não é usado como fallback.
+Não há monitor contínuo nem atualização incremental por documento; a verificação ocorre sob demanda e lê os textos (até 32 MiB), sem GPU, sem LLM e sem envio de dados. Arquivos de versões futuras são preservados. O comando status verifica o acervo sem reconstruir:
+
+    python main.py rag status --skill documents
+    python main.py rag search "RCP" --skill documents
+
+Estados: missing, outdated, needs_rebuild e current.

@@ -34,8 +34,8 @@ class KnowledgeTests(unittest.TestCase):
         self.assertEqual(retrieve(self.root, "documents", "ornitorrinco"), [])
 
     def test_missing_index(self):
-        with self.assertRaises(ValueError):
-            retrieve(self.root, "documents", "RCP")
+        self.assertEqual(len(retrieve(self.root, "documents", "RCP")), 1)
+        self.assertTrue(self.index.exists())
 
     def test_skill_isolation(self):
         self.index_now()
@@ -57,6 +57,9 @@ class KnowledgeTests(unittest.TestCase):
         (self.folder/"invalid.txt").write_bytes(b"\xff\xfe")
         with self.assertRaises(ValueError):
             self.index_now()
+        with self.assertRaises(ValueError):
+            retrieve(self.root, "documents", "RCP")
+        (self.folder/"invalid.txt").unlink()
         self.assertEqual(len(retrieve(self.root, "documents", "RCP")), 1)
 
     def test_path_traversal(self):
