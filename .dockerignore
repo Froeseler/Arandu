@@ -28,3 +28,6 @@ skills/**/.disabled
 **/state
 skills/**/ocr.toml
 skills/**/.compact
+**/*.arandu.pub
+**/identity.pem
+**/publishers.sqlite3*

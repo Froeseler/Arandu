@@ -13,6 +13,7 @@ import zipfile
 import zlib
 
 from .catalog import VALID_ID, load_skills
+from . import identity
 from .skill_storage import folder, under, paths, _legacy_locations
 
 FORMAT = 1
@@ -96,6 +97,14 @@ def _check_names(names):
                 raise ValueError("Caminhos conflitantes no pacote.")
             all_paths[key]=value
 
+def _unique_pairs(pairs):
+    obj={}
+    for key,value in pairs:
+        if key in obj:
+            raise ValueError("Metadados JSON contêm chaves duplicadas.")
+        obj[key]=value
+    return obj
+
 def _read(path,expected=None):
     try:
         with Path(path).open("rb") as stream:
@@ -125,24 +134,32 @@ def _read(path,expected=None):
                 contents[name]=data
         if "package.json" not in contents:
             raise ValueError("Pacote sem metadados.")
-        meta=json.loads(contents.pop("package.json"))
-        if not isinstance(meta,dict) or type(meta.get("format")) is not int or meta.get("format")!=FORMAT:
+        meta=json.loads(contents.pop("package.json"),object_pairs_hook=_unique_pairs)
+        if not isinstance(meta,dict) or type(meta.get("format")) is not int or meta["format"] not in (FORMAT,2):
             raise ValueError("Formato de pacote incompatível.")
         computed=_metadata(contents,meta.get("version"))
-        if computed!=meta:
+        if meta["format"]==2:
+            computed={**computed,"format":2}
+            actual={k:v for k,v in meta.items() if k not in ("signer","signature")}
+        else:
+            actual=meta
+        # Comparação serializada distingue bool/int/float no inventário.
+        if json.dumps(computed,sort_keys=True)!=json.dumps(actual,sort_keys=True):
             raise ValueError("Inventário ou SHA-256 de arquivo inválido.")
+        if meta["format"]==2:
+            identity.verify(meta)
         return contents,meta,digest
     except (zipfile.BadZipFile,NotImplementedError,UnicodeError,TypeError,KeyError,zlib.error) as exc:
         raise ValueError("Pacote inválido.") from exc
 
-def inspect(path,expected=None):
+def inspect(path,expected=None,*,root=None):
     payload,meta,digest=_read(path,expected)
     item=_manifest(payload)
     return {**meta,"sha256":digest,"title":item["title"],"permissions":[],
-            "authenticated":False,"instructions":payload["SKILL.md"].decode("utf-8"),
+            **identity.package_status(root,meta),"instructions":payload["SKILL.md"].decode("utf-8"),
             "includes_knowledge":any(p.startswith("knowledge/") for p in payload)}
 
-def export(root,skill,destination,version="0.1.0",include_knowledge=False):
+def export(root,skill,destination,version="0.1.0",include_knowledge=False,*,sign_password=None):
     local=folder(root,skill)
     if local is None:
         raise ValueError("Skill inexistente.")
@@ -179,6 +196,8 @@ def export(root,skill,destination,version="0.1.0",include_knowledge=False):
             raise ValueError("Limite de tamanho do pacote excedido.")
         payload[name]=data
     meta=_metadata(payload,version)
+    if sign_password is not None:
+        meta=identity.sign(root,meta,sign_password)
     if not dest.parent.is_dir():
         raise ValueError("Diretório de destino não existe.")
     fd,temp=tempfile.mkstemp(prefix=".arandu-export-",dir=dest.parent)
@@ -199,7 +218,8 @@ def export(root,skill,destination,version="0.1.0",include_knowledge=False):
                 dest.unlink(missing_ok=True)
                 raise
         return {"path":str(dest),"version":version,"sha256":_sha(dest.read_bytes()),
-                "files":len(payload),"includes_knowledge":include_knowledge}
+                "files":len(payload),"includes_knowledge":include_knowledge,
+                "signed":meta["format"]==2,**({"signer_fingerprint":meta["signer"]["fingerprint"]} if meta["format"]==2 else {})}
     finally:
         Path(temp).unlink(missing_ok=True)
 
@@ -232,10 +252,16 @@ def create(root,skill,title,description=""):
         staged.rename(target)
     return {"skill":skill,"created":True,"path":str(target)}
 
-def install(root,path,*,trusted=False,expected=None):
+def install(root,path,*,trusted=False,expected=None,require_signed=False):
     if not trusted:
         raise PermissionError("Inspecione o pacote e confirme com --trust antes de instalar.")
     payload,meta,digest=_read(path,expected)
+    verification=identity.package_status(root,meta)
+    if verification["signature_status"]=="unsigned":
+        if require_signed:
+            raise PermissionError("Pacote sem assinatura; esta instalação exige assinatura confiável.")
+    elif not verification["trusted_signer"]:
+        raise PermissionError("Assinante desconhecido ou revogado; instalação recusada.")
     skill=meta["skill_id"]
     root=root.resolve()
     if folder(root,skill) is not None:
@@ -259,7 +285,7 @@ def install(root,path,*,trusted=False,expected=None):
         if folder(root,skill) is not None or target.exists():
             raise ValueError("Destino criado durante a instalação.")
         staged.rename(target)
-    return {"skill":skill,"version":meta["version"],"installed":True,"path":str(target),"sha256":digest}
+    return {"skill":skill,"version":meta["version"],"installed":True,"path":str(target),"sha256":digest,**verification}
 
 def list_local(root):
     skills=load_skills(root/"skills",include_disabled=True)
