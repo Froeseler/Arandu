@@ -21,3 +21,7 @@ shared
 **/resources
 skills/**/config/ocr.toml
 **/.migration-*
+**/*.arandu
+skills/installed
+skills/**/.disabled
+**/.arandu-export-*

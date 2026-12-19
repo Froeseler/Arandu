@@ -1,6 +1,6 @@
 # Arandu
 
-Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.11**.
+Ecossistema modular de inteligência artificial, local-first, com visão de rede descentralizada e especialização por skills. Versão **0.0.12**.
 
 ## Executar
 Python 3.11 ou superior e uv. A instalação padrão inclui pypdf e utiliza uv.lock.
@@ -212,3 +212,35 @@ Notas são recuperadas por sobreposição lexical; preferências podem ser usada
     uv run --locked python main.py rag chat --skill documents --model qwen --remember --retrieval hybrid
 
 --remember exige uma skill manual e memória habilitada; salva perguntas de até 1000 caracteres, não respostas geradas. A memória comum da sessão (quatro perguntas) continua em RAM, inclusive durante roteamento automático. /reset apaga apenas o histórico da sessão; memory clear --yes apaga os registros persistentes da skill, mantendo seu estado ativado/desativado. Desativar não apaga registros. A remoção SQLite usa secure_delete, mas não fornece eliminação forense. Não há criptografia nem isolamento OS; não inclua segredos sem avaliar o ambiente, e use --stdin para reduzir exposição de uma nota no histórico do terminal.
+
+## Skills portáteis (v0.0.12)
+O gerenciador local usa pacotes ZIP com extensão .arandu, formato 1, versão MAJOR.MINOR.PATCH, manifesto e inventário SHA-256 de arquivos. Não há distribuição pela rede nesta versão.
+
+Crie uma skill própria e veja seu armazenamento:
+
+    uv run --locked python main.py skill create --skill primeiros-socorros --title "Primeiros socorros"
+    uv run --locked python main.py skill resources --skill primeiros-socorros
+    uv run --locked python main.py skill list
+
+As skills criadas/instaladas ficam em skills/installed/<id>/, ignoradas pelo Git e pelo Docker. Edite SKILL.md, manifest.toml e adicione seus documentos em knowledge/. O modelo-base continua separado.
+
+Exporte um pacote:
+
+    uv run --locked python main.py skill export --skill primeiros-socorros primeiros-socorros.arandu
+    uv run --locked python main.py skill export --skill primeiros-socorros primeiros-socorros-com-acervo.arandu --package-version 1.0.0 --include-knowledge
+
+Por padrão entram somente manifest.toml, SKILL.md e config/ocr.example.toml se existir. Revise também esses arquivos antes de compartilhar. --include-knowledge acrescenta TXT, Markdown e PDF autorizados, inclusive acervo legado se ativo; nunca inclui memória, índices, configuração ativa, resources/, adapters, datasets, pesos, scripts ou dependências. Pacotes não podem sobrescrever o destino.
+
+Em outra instalação do Arandu, sem a mesma skill cadastrada:
+
+    uv run --locked python main.py skill inspect primeiros-socorros.arandu
+    uv run --locked python main.py skill install primeiros-socorros.arandu --trust
+    uv run --locked python main.py rag index --skill primeiros-socorros
+
+Compare o SHA-256 informado por um canal confiável, opcionalmente passando --sha256 seguido do hash esperado tanto em inspect quanto em install. O inventário valida a integridade dos arquivos, não autentica o autor. --trust confirma a decisão do usuário após inspeção, não é assinatura digital. Não instale arquivos de fontes desconhecidas. A inspeção mostra instruções, nomes, hashes e tamanhos, não garante ausência de informações sensíveis nem avalia a qualidade do conteúdo. PDFs não são abertos na instalação; ao indexá-los vale a limitação de ausência de sandbox.
+
+    uv run --locked python main.py skill disable --skill primeiros-socorros
+    uv run --locked python main.py skill enable --skill primeiros-socorros
+    uv run --locked python main.py skill uninstall --skill primeiros-socorros --yes
+
+Desativar exclui a skill do catálogo ativo, sem tocar na memória e nos documentos; a skill general obrigatória não pode ser desativada pelo CLI. Desinstalar uma skill gerenciada move a pasta inteira para data/retired_skills/<id>-.../<id>, preservando os dados locais; não apaga permanentemente. Não desinstala skills internas. Não há atualização automática, sobrescrita, restauração automática do arquivo arquivado, marketplace, assinatura digital, execução de código externo, QLoRA ou avaliação semântica nesta etapa. Para restaurar um arquivo arquivado, preserve a pasta e faça a restauração manual somente após verificar que o ID está livre. O Docker ainda é uma demonstração isolada; skills instaladas e marcadores de desativação locais não entram na imagem.

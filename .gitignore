@@ -27,3 +27,8 @@ skills/**/config/ocr.toml
 skills/**/.migration-*/
 !skills/knowledge/
 !skills/knowledge/.gitkeep
+# Pacotes e instalações locais nunca são publicados implicitamente.
+*.arandu
+skills/installed/
+skills/**/.disabled
+.arandu-export-*
