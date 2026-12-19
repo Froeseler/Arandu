@@ -43,7 +43,7 @@ class KnowledgeTests(unittest.TestCase):
         self.assertEqual(retrieve(self.root, "general", "RCP"), [])
 
     def test_non_text_excluded(self):
-        (self.folder/"secret.pdf").write_bytes(b"PDF RCP")
+        (self.folder/"secret.png").write_bytes(b"PDF RCP")
         self.assertEqual(self.index_now()["files"], 1)
 
     def test_rebuild_removes_deleted_documents(self):

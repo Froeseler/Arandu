@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 from core import __version__
 from core.orchestrator import Orchestrator
-from core.knowledge import rebuild, retrieve, knowledge_paths, index_status
+from core.knowledge import rebuild, retrieve, knowledge_paths, index_status, pdf_diagnostics
 from core.rag import answer, sources_for
 
 def main(argv=None):
@@ -60,6 +60,11 @@ def main(argv=None):
                     result = sources_for(retrieve(root, args.skill, prompt, args.limit))
                 else:
                     result = asdict(answer(app, prompt, args.model, args.skill, root, args.limit))
+            if args.rag_command in ('search', 'ask'):
+                diagnostics = pdf_diagnostics(root, args.skill)
+                empty = sum(len(d['pages_without_text']) for d in diagnostics)
+                if empty:
+                    print(f'Arandu: {empty} página(s) PDF sem texto extraível. Consulte rag status; OCR não implementado.', file=sys.stderr)
             print(json.dumps(result, ensure_ascii=False, indent=2))
         else:
             if args.stdin == (args.prompt is not None):

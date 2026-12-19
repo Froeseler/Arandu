@@ -19,7 +19,7 @@ def answer(app, prompt: str, model_id: str, skill_id: str, root, limit: int = 4)
         raise PermissionError("Skill não encontrada ou não autorizada para RAG.")
     passages = retrieve(root, skill_id, prompt, limit)
     if not passages:
-        return RagResult("Nenhum trecho correspondente foi encontrado. Adicione arquivos TXT/Markdown à biblioteca local da skill e consulte novamente.", "no_evidence", [])
+        return RagResult("Nenhum trecho correspondente foi encontrado. Adicione arquivos TXT/Markdown/PDF com texto à biblioteca local. Consulte rag status para identificar páginas sem texto.", "no_evidence", [])
     sources = sources_for(passages)
     plan = app.plan(prompt, model_id, skill_id)
     model, skill = app.models[plan.model_id], app.skills[plan.skill_id]
