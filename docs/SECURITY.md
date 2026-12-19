@@ -14,3 +14,6 @@ O acervo e o índice v0.0.4 residem sob data/ e não são rastreados por padrão
 
 
 A atualização sob demanda percorre somente a biblioteca explicitamente selecionada e ignora links simbólicos. A impressão digital e os fragmentos ficam no mesmo índice local, sem envio desses dados ao GitHub. A verificação de hash não autentica a origem dos documentos. Uma falha de atualização interrompe a busca em vez de reutilizar dados antigos.
+
+
+PDFs textuais v0.0.6 são extraídos localmente por pypdf, sem abrir links ou executar ações do PDF. O parser roda no mesmo processo e os limites após descompressão não garantem proteção contra consumo excessivo de memória, falhas de bibliotecas ou PDFs maliciosos. Aceite apenas documentos locais confiáveis enquanto o isolamento dedicado não estiver implementado. PDFs criptografados são rejeitados; páginas sem texto são sinalizadas e não submetidas a OCR. PDFs e textos extraídos ficam sob data/; a mesma política de armazenamento em claro e verificação de referências se aplica.
