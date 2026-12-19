@@ -1,7 +1,7 @@
 # Arquitetura
 CLI -> Orchestrator -> catálogo local -> política obrigatória -> backend -> resposta.
 A skill fornece instruções, não executáveis. Modelos têm manifestos separados dos pesos.
-Contratos TOML versão 1: modelos exigem id, name, kind e backend; skills exigem id, title e permissions (lista vazia na v0.0.1), além de SKILL.md. Backend.generate recebe nome, instruções e prompt e retorna texto. Laya e BGE-M3 estão no catálogo, mas não integrados.
+Contratos TOML versão 1: modelos exigem id, name, kind e backend; skills exigem id, title e permissions (lista vazia na v0.0.1), além de SKILL.md. Backend.generate recebe nome, instruções e prompt e retorna texto. Laya permanece sem integração; BGE-M3 tem integração semântica desde v0.0.3.
 
 ## Evolução
 1. Núcleo local e testes.
@@ -16,3 +16,9 @@ Docker Compose organiza serviços de um único host; não é um orquestrador mul
 `core/routing.py` seleciona skills por correspondência de palavras/frases normalizadas (sem acentos, com limites de palavra). Empates ou ausência de correspondência usam general; skills com permissões são inelegíveis para seleção automática. Um manifesto de skill pode declarar `keywords` opcional, mantendo schema v1.
 A ordem de modelos vem de config/routing.toml. O runtime consulta GET /api/tags no loopback e cruza os nomes com o catálogo local; modelos não generativos, pendentes, demo e indicadores conhecidos de nuvem ficam fora da seleção automática. Ver https://docs.ollama.com/api/tags.
 RoutePlan é imutável e não contém prompt. O método execute reaplica autorização. Falhas locais interrompem o fluxo, sem busca remota. Futuramente um provedor de descoberta poderá oferecer metadados autorizados de skills antes de qualquer decisão de computação remota.
+
+
+## Roteamento semântico v0.0.3
+Manifestos de skills podem declarar description (até 4096 caracteres) para classificação, separada de SKILL.md e das palavras-chave. O schema permanece 1.
+Se uma consulta real não tiver correspondência inequívoca de palavras-chave, o orquestrador verifica a presença do BGE-M3 no catálogo instalado e usa POST /api/embed no loopback para criar vetores em lote (consulta + até 64 perfis elegíveis). Ver https://docs.ollama.com/api/embed. Perfis de skills privilegiadas são excluídos. A similaridade de cosseno usa um limiar e margem configuráveis; general participa da comparação e empates/incertezas/falhas retornam a general. Os valores iniciais ainda não foram calibrados com o modelo real.
+Não há armazenamento vetorial ou cache persistente; a decisão não contém texto da consulta. A classificação manual e demo não acionam embeddings. Uma correspondência inequívoca por palavras-chave evita custo adicional.
