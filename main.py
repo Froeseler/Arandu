@@ -8,7 +8,7 @@ from core import __version__
 from core.orchestrator import Orchestrator
 from core.knowledge import rebuild, retrieve, knowledge_paths, index_status, pdf_diagnostics, lookup_terms
 from core.rag import answer, sources_for
-from core import hybrid, memory, skill_storage
+from core import hybrid, memory, skill_storage, skill_package
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="arandu", description="Arandu: inteligência local e modular")
@@ -26,9 +26,25 @@ def main(argv=None):
             command.add_argument("--explain", action="store_true", help="Exibir metadados do plano em stderr")
     skills = sub.add_parser("skill", help="Recursos locais da skill")
     skills_sub = skills.add_subparsers(dest="skill_command", required=True)
-    for action in ("resources","migrate"):
+    for action in ("resources","migrate","enable","disable","uninstall","export","create"):
         command = skills_sub.add_parser(action)
         command.add_argument("--skill", required=True)
+        if action=="create":
+            command.add_argument("--title",required=True)
+            command.add_argument("--description",default="")
+        if action=="export":
+            command.add_argument("destination")
+            command.add_argument("--package-version", default="0.1.0")
+            command.add_argument("--include-knowledge", action="store_true")
+        if action=="uninstall":
+            command.add_argument("--yes",action="store_true")
+    skills_sub.add_parser("list")
+    for action in ("inspect","install"):
+        command=skills_sub.add_parser(action)
+        command.add_argument("package")
+        command.add_argument("--sha256")
+        if action=="install":
+            command.add_argument("--trust",action="store_true")
     mem = sub.add_parser("memory", help="Gerenciar memória persistente por skill")
     mem_sub = mem.add_subparsers(dest="memory_command", required=True)
     for action in ("status","enable","disable","add","list","update","remove","clear"):
@@ -65,6 +81,24 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         root = Path(__file__).resolve().parent
+        if args.command=="skill" and args.skill_command not in ("resources","migrate"):
+            action=args.skill_command
+            if action=="list":
+                result=skill_package.list_local(root)
+            elif action=="inspect":
+                result=skill_package.inspect(args.package,args.sha256)
+            elif action=="install":
+                result=skill_package.install(root,args.package,trusted=args.trust,expected=args.sha256)
+            elif action=="create":
+                result=skill_package.create(root,args.skill,args.title,args.description)
+            elif action=="export":
+                result=skill_package.export(root,args.skill,args.destination,args.package_version,args.include_knowledge)
+            elif action=="uninstall":
+                result=skill_package.uninstall(root,args.skill,confirmed=args.yes)
+            else:
+                result=skill_package.set_active(root,args.skill,action=="enable")
+            print(json.dumps(result,ensure_ascii=False,indent=2))
+            return 0
         app = Orchestrator(root)
         if args.command == "catalog":
             for model in app.models.values():

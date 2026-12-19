@@ -60,9 +60,12 @@ def load_models(root: Path):
         models[model.id] = model
     return models
 
-def load_skills(root: Path):
+def load_skills(root: Path, *, include_disabled=False):
     skills = {}
+    disabled = set()
     for item, folder in _items(root, skills=True):
+        if (folder/".disabled").exists():
+            disabled.add(item["id"])
         permissions = item.get("permissions", [])
         if not isinstance(permissions, list) or not all(isinstance(p, str) for p in permissions):
             raise ValueError("Permissões inválidas")
@@ -81,4 +84,6 @@ def load_skills(root: Path):
         if skill.id in skills:
             raise ValueError(f"Skill duplicada: {skill.id}")
         skills[skill.id] = skill
+    if not include_disabled:
+        skills = {key:value for key,value in skills.items() if key not in disabled}
     return skills
