@@ -1,0 +1,2 @@
+# Ordem de preferência local; não é uma classificação de qualidade.
+model_order = ["qwen", "llama"]

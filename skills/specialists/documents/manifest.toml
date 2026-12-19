@@ -2,3 +2,4 @@ schema_version = 1
 id = "documents"
 title = "Análise textual"
 permissions = []
+keywords = ["documento", "documentos", "texto", "sigla", "siglas", "pdf", "trecho", "artigo", "resolução", "norma"]
