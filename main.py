@@ -29,6 +29,9 @@ def main(argv=None):
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("catalog", help="Listar modelos e skills")
+    studio=sub.add_parser("studio",help="Abrir o Studio visual local")
+    studio.add_argument("--port",type=int,default=0,help="Porta local (0 = automática)")
+    studio.add_argument("--no-browser",action="store_true")
     for name, help_text in (("ask", "Executar uma consulta local"),
                             ("plan", "Explicar o roteamento, sem inferência")):
         command = sub.add_parser(name, help=help_text)
@@ -110,6 +113,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         root = Path(__file__).resolve().parent
+        if args.command=="studio":
+            from core.studio import run
+            if not 0<=args.port<=65535: raise ValueError("Porta inválida.")
+            return run(root,args.port,not args.no_browser)
         if args.command=="identity":
             action=args.identity_command
             if action=="init":

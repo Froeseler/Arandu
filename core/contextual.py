@@ -18,7 +18,7 @@ def select_base(app, root, prompt, context, limit):
     acronym = acronym_query(prompt)
     candidates = []
     for skill_id, skill in sorted(app.skills.items()):
-        if skill.permissions or not knowledge_paths(root, skill_id)[0].is_dir():
+        if skill.permissions or skill.manual_only or not knowledge_paths(root, skill_id)[0].is_dir():
             continue
         passages = retrieve(root, skill_id, prompt, limit)
         related = retrieve(root, skill_id, context, limit) if prior else []

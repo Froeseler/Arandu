@@ -1,0 +1,6 @@
+schema_version = 1
+id = "studio"
+title = "Studio de Skills"
+permissions = []
+description = "Apoiar a definição de especialistas, instruções, seleção de conhecimento, curadoria de exemplos de treinamento e avaliação. Não executar treinamento ou alterações em outras skills sem uma ação explícita do operador."
+manual_only = true

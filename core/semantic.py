@@ -18,7 +18,7 @@ def semantic_skill(prompt: str, skills: dict[str, Skill], embed,
                    threshold: float, margin: float) -> tuple[Skill, str]:
     general = skills["general"]
     # Incluir o general como concorrente real; não representar instruções privadas.
-    candidates = sorted((s for s in skills.values() if not s.permissions and s.description),
+    candidates = sorted((s for s in skills.values() if not s.permissions and not s.manual_only and s.description),
                         key=lambda s: s.id)
     if general.permissions or general not in candidates or len(candidates) < 2 or len(candidates) > MAX_SKILLS:
         return general, "semantic_profiles_unavailable"
