@@ -15,6 +15,7 @@ import webbrowser
 
 from core import __version__, knowledge, memory, rag, skill_manager, ocr
 from skills.training import trainer, dataset
+from . import profile
 from core.catalog import load_skills, load_models
 from core.orchestrator import Orchestrator
 from core.skill_storage import folder, paths, under
@@ -49,18 +50,15 @@ def _documents(root,sid):
                     raise ValueError("Limite de documentos da skill excedido.")
     return result
 
-def _upload_stream(root,sid,filename,stream,size):
-    _skill(root,sid)
+def _receive_document(root,source,filename,stream,size,existing):
     filename=_text(filename,200)
     limit=skill_manager.validate_document_name(filename)
     if not 0<size<=limit:
         raise ValueError("Arquivo vazio ou excede a proteção de tamanho.")
-    existing=_documents(root,sid)
     if len(existing)>=knowledge.MAX_FILES:
         raise ValueError("Limite de documentos do acervo excedido.")
-    if any(x["name"].casefold()==filename.casefold() for x in existing):
+    if any(x.casefold()==filename.casefold() for x in existing):
         raise ValueError("Arquivo com esse nome já existe.")
-    source,_=paths(root,sid)
     source.mkdir(parents=True,exist_ok=True)
     target=under(root.resolve(),source/filename)
     fd,tmp=tempfile.mkstemp(prefix=".upload-",dir=source)
@@ -79,11 +77,15 @@ def _upload_stream(root,sid,filename,stream,size):
                     raise ValueError("Arquivo não parece ser PDF.")
         elif "\x00" in temporary.read_text(encoding="utf-8-sig"):
             raise ValueError("Texto binário não permitido.")
-        # Publica somente após validação e nunca sobrescreve arquivo existente.
         os.link(temporary,target)
     finally:
         temporary.unlink(missing_ok=True)
     return {"name":filename,"bytes":size}
+
+def _upload_stream(root,sid,filename,stream,size):
+    _skill(root,sid)
+    source,_=paths(root,sid)
+    return _receive_document(root,source,filename,stream,size,[x["name"] for x in _documents(root,sid)])
 
 def _upload(root,sid,data):
     # Compatibilidade para clientes antigos; o Studio usa upload binário por fluxo.
@@ -118,7 +120,7 @@ def detail(root,sid):
             "index":knowledge.index_status(root,sid),"ocr":asdict(ocr.settings(root,sid)),"memory":memory.status(root,sid),
             "examples":dataset._examples(root,sid)}
 
-def dispatch(root,data):
+def dispatch(root,data,*,documents=()):
     if not isinstance(data,dict):
         raise ValueError("Requisição inválida.")
     action=data.get("action")
@@ -140,7 +142,7 @@ def dispatch(root,data):
             raise ValueError("Informe até 30 palavras-chave.")
         return skill_manager.create(root,_text(data.get("id"),80),_text(data.get("title"),160),
               _text(data.get("description"),4096),instructions=_text(data.get("instructions"),16000),
-              keywords=[_text(k,100) for k in keys], ocr_enabled=data.get("ocr",True))
+              keywords=[_text(k,100) for k in keys], ocr_enabled=data.get("ocr",True), documents=documents)
     if action=="chat":
         app=Orchestrator(root)
         sid=_text(data.get("skill","auto"),80)
@@ -211,6 +213,33 @@ def make_server(root,port=0):
     lock=threading.Lock()
     progress_lock=threading.Lock()
     progress={}
+    drafts={}
+    staging=None
+    def begin_draft():
+        nonlocal staging
+        if len(drafts)>=8:
+            raise ValueError("Muitas prévias abertas. Cancele uma ou reinicie o Studio.")
+        if staging is None:
+            parent=under(root,root/"data")
+            parent.mkdir(parents=True,exist_ok=True)
+            staging=tempfile.TemporaryDirectory(prefix=".preview-",dir=parent)
+        draft=secrets.token_urlsafe(24)
+        directory=Path(staging.name)/draft
+        directory.mkdir()
+        drafts[draft]=directory
+        return {"draft":draft}
+    def draft_path(draft):
+        if not isinstance(draft,str) or draft not in drafts:
+            raise ValueError("Prévia inexistente ou expirada.")
+        return drafts[draft]
+    def draft_documents(draft):
+        return sorted((p for p in draft_path(draft).iterdir() if not p.name.startswith(".")),key=lambda p:p.name.casefold())
+    def discard_draft(draft):
+        import shutil
+        directory=draft_path(draft)
+        shutil.rmtree(directory)
+        del drafts[draft]
+        return {"discarded":True}
     class Handler(BaseHTTPRequestHandler):
         protocol_version="HTTP/1.0"
         def setup(self):
@@ -255,11 +284,15 @@ def make_server(root,port=0):
                 lengths=self.headers.get_all("Content-Length")
                 if not lengths or len(lengths)!=1: raise ValueError("Tamanho inválido.")
                 n=int(lengths[0])
-                if self.path=="/upload" and self.headers.get("Content-Type")=="application/octet-stream":
+                if self.path in ("/upload","/preview-upload") and self.headers.get("Content-Type")=="application/octet-stream":
                     sid=self.headers.get("X-Arandu-Skill","")
                     name=unquote(self.headers.get("X-Arandu-Name",""),errors="strict")
                     with lock:
-                        result=_upload_stream(root,sid,name,self.rfile,n)
+                        if self.path=="/preview-upload":
+                            directory=draft_path(self.headers.get("X-Arandu-Draft",""))
+                            result=_receive_document(root,directory,name,self.rfile,n,[p.name for p in directory.iterdir()])
+                        else:
+                            result=_upload_stream(root,sid,name,self.rfile,n)
                 elif self.path=="/api" and self.headers.get("Content-Type")=="application/json":
                     if not 0<n<=MAX_BODY: raise ValueError("Tamanho inválido.")
                     raw=self.rfile.read(n)
@@ -279,6 +312,16 @@ def make_server(root,port=0):
                                     result=knowledge.rebuild(root,sid,progress=update)
                                 finally:
                                     with progress_lock: progress.clear()
+                            elif data.get("action")=="draft_begin":
+                                result=begin_draft()
+                            elif data.get("action")=="draft_discard":
+                                result=discard_draft(data.get("draft"))
+                            elif data.get("action")=="draft_analyze":
+                                result=profile.suggest(root,draft_documents(data.get("draft")),_text(data.get("model"),80),ocr_enabled=data.get("ocr",True))
+                            elif data.get("action")=="create" and data.get("draft") is not None:
+                                draft=data["draft"]
+                                result=dispatch(root,data,documents=draft_documents(draft))
+                                discard_draft(draft)
                             else:
                                 result=dispatch(root,data)
                 else:
@@ -288,7 +331,12 @@ def make_server(root,port=0):
                 self._json(400,{"error":str(exc) or "Operação inválida."})
             except Exception:
                 self._json(500,{"error":"Falha interna no Studio."})
-    return ThreadingHTTPServer(("127.0.0.1",port),Handler)
+    class StudioServer(ThreadingHTTPServer):
+        def server_close(self):
+            super().server_close()
+            with lock:
+                if staging is not None: staging.cleanup()
+    return StudioServer(("127.0.0.1",port),Handler)
 
 def run(root,port=0,open_browser=True):
     with make_server(root,port) as server:

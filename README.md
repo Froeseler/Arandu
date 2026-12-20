@@ -1,6 +1,6 @@
 # Arandu
 
-**v0.0.18 — Especialistas por conhecimento**
+**v0.0.19 — Identificação automática de especialistas**
 
 Ambiente local de inteligência artificial modular, com interface visual, recuperação de conhecimento (RAG) e treinamento de especialistas LoRA/QLoRA. O Arandu organiza cada especialista como uma **Super Skill**: instruções, conhecimento, memória, treinamento e adapter próprios, com modelos-base separados e reutilizáveis.
 
@@ -62,7 +62,7 @@ uv run python main.py rag ask "Qual o significado de RCP?" --skill primeiros-soc
 
 ## Especialistas por conhecimento e PDFs grandes
 
-1. No Studio, clique em **Novo especialista**. Defina o assunto e selecione um ou vários PDFs, TXT ou Markdown.
+1. No Studio, clique em **Novo especialista** e selecione um ou vários PDFs, TXT ou Markdown. Os arquivos são enviados uma vez para uma prévia temporária privada. A LLM instalada no Ollama identifica o assunto por amostragem e preenche nome, identificador, descrição, palavras-chave e instruções. Revise e edite os campos; clique em **Aceitar informações** ou **Rejeitar e preencher manualmente**. Só a ação **Criar especialista e indexar** efetiva a criação. É possível analisar novamente com outro modelo. Se a LLM/OCR estiver indisponível ou a resposta não for válida, preencha manualmente sem perder os arquivos já importados. A prévia analisa até oito arquivos, até quatro páginas distribuídas por PDF (OCR seletivo), com orçamento total de 8.000 caracteres de texto. Não substitui a indexação integral. Todos os arquivos selecionados são preservados para a indexação. Prévia descartada ao cancelar/navegar ou encerrar o Studio normalmente; após falha abrupta, podem restar pastas privadas `data/.preview-*` que podem ser removidas com o Studio fechado.
 2. O Arandu importa por fluxo binário, calcula o hash SHA-256, extrai texto por página, identifica siglas e indexa fragmentos com referências físicas. O OCR é ativado por padrão para novos especialistas; páginas sem texto útil ou com imagem direta e pouco texto são candidatas.
 3. A importação pelo Studio prepara o índice SQLite FTS5 e o arquivo local `skills/<nome>/state/context.jsonl`. Cada registro JSONL traz texto, arquivo, página, linhas e método de extração. Esse arquivo é um snapshot de contexto, não um dataset supervisionado, e não é enviado inteiro ao LLM.
 4. Adicione mais documentos ao mesmo especialista ou crie especialistas diferentes.

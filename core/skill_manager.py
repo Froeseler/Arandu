@@ -1,5 +1,6 @@
 """Gestão local de Super Skills, sem formatos portáteis ou importação de código."""
 import json
+import os
 from pathlib import Path
 import tempfile
 import unicodedata
@@ -31,7 +32,7 @@ def validate_document_name(name):
     from .knowledge import MAX_PDF_BYTES, MAX_FILE_BYTES
     return MAX_PDF_BYTES if name.lower().endswith(".pdf") else MAX_FILE_BYTES
 
-def create(root,skill,title,description="",*,instructions=None,keywords=None, ocr_enabled=True):
+def create(root,skill,title,description="",*,instructions=None,keywords=None, ocr_enabled=True, documents=()):
     """Criar uma skill declarativa local, com ID único e diretório próprio."""
     if type(ocr_enabled) is not bool: raise ValueError("Configuração OCR inválida.")
     item={"schema_version":1,"id":skill,"title":title,"permissions":[],"description":description}
@@ -58,6 +59,12 @@ def create(root,skill,title,description="",*,instructions=None,keywords=None, oc
         staged=Path(temp)/skill
         staged.mkdir()
         (staged/"knowledge").mkdir()
+        for document in documents:
+            # Somente arquivos locais já validados pelo upload de prévia.
+            validate_document_name(document.name)
+            if not document.is_file() or document.is_symlink():
+                raise ValueError("Documento de prévia inválido.")
+            os.link(document,staged/"knowledge"/document.name)
         for name,data in payload.items():
             (staged/name).write_bytes(data)
         (staged/"ocr.toml").write_text(f'enabled = {str(ocr_enabled).lower()}\nlanguage = "por+eng"\ndpi = 200\n',encoding="utf-8")
