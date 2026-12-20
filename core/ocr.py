@@ -1,6 +1,6 @@
 """OCR local de páginas sem camada textual. Nenhuma chamada de rede."""
 from dataclasses import dataclass
-from contextlib import closing
+from contextlib import closing, nullcontext
 from io import BytesIO
 import math
 import re
@@ -8,7 +8,6 @@ import shutil
 import subprocess
 import tomllib
 
-MAX_OCR_PAGES = 100
 MAX_PIXELS = 20_000_000
 
 @dataclass(frozen=True)
@@ -44,15 +43,23 @@ def engine(config):
         raise RuntimeError("Instale os idiomas OCR: " + ", ".join(sorted(missing)))
     return path
 
+def open_document(source):
+    import pypdfium2 as pdfium
+    return pdfium.PdfDocument(str(source) if not isinstance(source, bytes) else source)
+
 def recognize(raw, number, config, executable):
     try:
         import pypdfium2 as pdfium
-        with pdfium.PdfDocument(raw) as document:
+        with (nullcontext(raw) if isinstance(raw,pdfium.PdfDocument) else open_document(raw)) as document:
             with closing(document[number - 1]) as page:
                 width, height = page.get_size()
                 scale = config.dpi / 72
-                if not (0 < width and 0 < height and math.ceil(width*scale)*math.ceil(height*scale) <= MAX_PIXELS):
-                    raise ValueError("Página OCR excede o limite de 20 milhões de pixels.")
+                if not (math.isfinite(width) and math.isfinite(height) and width > 0 and height > 0):
+                    raise ValueError("Dimensões da página OCR inválidas.")
+                # Ajuste adaptativo para páginas grandes mantendo o teto de pixels.
+                scale = min(scale, math.sqrt(MAX_PIXELS/(width*height)) * .99)
+                if math.ceil(width*scale)*math.ceil(height*scale) > MAX_PIXELS:
+                    raise ValueError("Dimensões da página OCR excedem a proteção de pixels.")
                 bitmap = page.render(scale=scale)
                 try:
                     buffer = BytesIO()
@@ -60,7 +67,7 @@ def recognize(raw, number, config, executable):
                 finally:
                     bitmap.close()
         result = subprocess.run(
-            [executable, "stdin", "stdout", "-l", config.language, "--dpi", str(config.dpi), "--psm", "3"],
+            [executable, "stdin", "stdout", "-l", config.language, "--dpi", str(max(1, round(scale*72))), "--psm", "3"],
             input=buffer.getvalue(), capture_output=True, timeout=60, check=True)
         return result.stdout.decode("utf-8").replace("\x00", "")
     except ImportError as exc:

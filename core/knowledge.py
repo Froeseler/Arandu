@@ -1,6 +1,6 @@
 """Índice RAG lexical, local e separado por skill. Sem dependências externas."""
 from dataclasses import dataclass, asdict
-from contextlib import closing
+from contextlib import closing, ExitStack
 from pathlib import Path
 import os
 import hashlib
@@ -13,16 +13,11 @@ from .pdf_reader import extract_pdf
 from . import ocr
 from .terminology import extract_definitions, normalize, ACRONYM_RE
 
-MAX_FILES = 200
+MAX_FILES = 2000
 MAX_FILE_BYTES = 2 * 1024 * 1024
-MAX_TOTAL_BYTES = 128 * 1024 * 1024
-MAX_PDF_BYTES = 32 * 1024 * 1024
-MAX_TOTAL_EXTRACTED = 32 * 1024 * 1024
-MAX_TOTAL_PDF_PAGES = 10000
-MAX_CHUNKS = 20000
+MAX_PDF_BYTES = 2 * 1024 * 1024 * 1024
 CHUNK_CHARS = 1300
-SCHEMA_VERSION = 5
-MAX_DEFINITIONS = 20000
+SCHEMA_VERSION = 6
 STOP = set("a o as os de da do das dos em e com por para que qual quais como um uma se no na nos nas ao aos sobre me explique fale analise informe significado".split())
 
 @dataclass(frozen=True)
@@ -42,8 +37,18 @@ def chunk_text(source: str, text: str, page: int | None = None, method: str = "t
     length = 0
     first = last = 0
     for number, line in enumerate(text.splitlines(), 1):
-        for i in range(0, max(len(line), 1), CHUNK_CHARS):
-            piece = line[i:i + CHUNK_CHARS]
+        offset = 0
+        while offset < max(len(line), 1):
+            end = min(len(line),offset+CHUNK_CHARS)
+            if end < len(line):
+                boundary = line.rfind(" ", offset+CHUNK_CHARS//2, end)
+                if boundary > offset: end=boundary
+            piece=line[offset:end]
+            if end >= len(line):
+                offset=max(len(line),1)
+            else:
+                # Sobreposição curta preserva termos na fronteira de fragmentos.
+                offset=max(offset+1,end-120)
             if buffer and length + len(piece) + 1 > CHUNK_CHARS:
                 content = "\n".join(buffer)
                 if content.strip():
@@ -60,9 +65,13 @@ def chunk_text(source: str, text: str, page: int | None = None, method: str = "t
 @dataclass(frozen=True)
 class Document:
     source: str
-    text: str
     digest: str
-    pdf_bytes: bytes | None = None
+    path: Path
+    is_pdf: bool = False
+
+def file_digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 def scan(root: Path, skill: str) -> tuple[list[Document], str]:
     """Snapshot limitado do acervo: hash do conteúdo e do caminho relativo."""
@@ -78,28 +87,23 @@ def scan(root: Path, skill: str) -> tuple[list[Document], str]:
             if not name.startswith(".") and path.suffix.lower() in {".txt", ".md", ".pdf"} and not path.is_symlink() and path.is_file():
                 paths.append(path)
                 if len(paths) > MAX_FILES:
-                    raise ValueError("Limite de 200 arquivos por skill excedido")
+                    raise ValueError("Limite de 2000 arquivos por skill excedido")
     documents = []
-    total_bytes = 0
     for path in sorted(paths, key=lambda p: p.relative_to(source_dir).as_posix()):
         is_pdf = path.suffix.lower() == ".pdf"
-        limit = MAX_PDF_BYTES if is_pdf else MAX_FILE_BYTES
-        with _under(root.resolve(), path).open("rb") as stream:
-            raw = stream.read(limit + 1)
-        total_bytes += len(raw)
-        if len(raw) > limit or total_bytes > MAX_TOTAL_BYTES:
-            raise ValueError("Limite de tamanho do acervo excedido")
-        if is_pdf:
-            documents.append(Document(path.relative_to(source_dir).as_posix(), "", hashlib.sha256(raw).hexdigest(), raw))
-            continue
-        try:
-            text = raw.decode("utf-8-sig")
-        except UnicodeDecodeError as exc:
-            raise ValueError("Use arquivos .txt/.md em UTF-8.") from exc
-        if "\x00" in text:
-            raise ValueError("Arquivo de texto contém dados binários.")
-        documents.append(Document(path.relative_to(source_dir).as_posix(), text,
-                                  hashlib.sha256(raw).hexdigest()))
+        path = _under(root.resolve(), path)
+        if path.stat().st_size > (MAX_PDF_BYTES if is_pdf else MAX_FILE_BYTES):
+            raise ValueError(f"Arquivo excede a proteção de tamanho: {path.name}")
+        digest = file_digest(path)
+        text = ""
+        if not is_pdf:
+            try:
+                text = path.read_text(encoding="utf-8-sig")
+            except UnicodeDecodeError as exc:
+                raise ValueError("Use arquivos .txt/.md em UTF-8.") from exc
+            if "\x00" in text:
+                raise ValueError("Arquivo de texto contém dados binários.")
+        documents.append(Document(path.relative_to(source_dir).as_posix(), digest, path, is_pdf))
     manifest = json.dumps([asdict(ocr.settings(root, skill)), [(d.source, d.digest) for d in documents]], ensure_ascii=True, separators=(",", ":"))
     fingerprint = hashlib.sha256(manifest.encode()).hexdigest()
     return documents, fingerprint
@@ -122,80 +126,100 @@ def _metadata(index: Path) -> dict | None:
     except (sqlite3.Error, TypeError, json.JSONDecodeError):
         return None
 
-def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerprint: str) -> dict:
+def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerprint: str, progress=None) -> dict:
+    """Publicação atômica: reaproveita fragmentos/OCR de documentos inalterados."""
     config = ocr.settings(root, skill)
+    config_key = json.dumps(asdict(config), sort_keys=True)
     _, index = knowledge_paths(root, skill)
     index.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".arandu-", suffix=".sqlite3", dir=index.parent)
     os.close(fd)
-    count = 0
-    extracted = 0
+    count = definition_count = reused = 0
     pdf_summary = []
-    total_pages = 0
-    definition_count = 0
     executable = None
-    ocr_count = 0
+    old = None
     try:
+        if _metadata(index):
+            old = sqlite3.connect(index.resolve().as_uri()+"?mode=ro", uri=True)
+            old.execute("PRAGMA query_only=ON")
         with closing(sqlite3.connect(temporary)) as db, db:
             db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             db.execute("CREATE VIRTUAL TABLE passages USING fts5(source UNINDEXED, first_line UNINDEXED, last_line UNINDEXED, page UNINDEXED, method UNINDEXED, body, tokenize='unicode61 remove_diacritics 2')")
             db.execute("CREATE TABLE index_meta(id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, files INTEGER NOT NULL, passages INTEGER NOT NULL, pdf_summary TEXT NOT NULL, definitions INTEGER NOT NULL)")
             db.execute("CREATE TABLE terminology(acronym TEXT NOT NULL, expansion TEXT NOT NULL, normalized TEXT NOT NULL, source TEXT NOT NULL, page INTEGER, first_line INTEGER NOT NULL, last_line INTEGER NOT NULL, excerpt TEXT NOT NULL, method TEXT NOT NULL)")
             db.execute("CREATE INDEX terminology_acronym ON terminology(acronym, normalized)")
-            for document in documents:
-                is_pdf = document.pdf_bytes is not None
-                pages = extract_pdf(document.pdf_bytes) if is_pdf else [(None, document.text)]
-                summary = {"source": document.source, "pages": 0, "pages_without_text": []}
-                if config.enabled:
-                    summary["ocr_pages"] = []
-                for page, text in pages:
-                    method = "text"
-                    if is_pdf and not text.strip() and config.enabled:
-                        ocr_count += 1
-                        if ocr_count > ocr.MAX_OCR_PAGES:
-                            raise ValueError("Limite de 100 páginas OCR por acervo excedido; divida em bases menores.")
-                        executable = executable or ocr.engine(config)
-                        text = ocr.recognize(document.pdf_bytes, page, config, executable)
-                        method = "ocr"
-                        summary["ocr_pages"].append(page)
-                    extracted += len(text.encode("utf-8"))
-                    if extracted > MAX_TOTAL_EXTRACTED:
-                        raise ValueError("Limite total de texto extraído excedido.")
-                    if is_pdf:
-                        total_pages += 1
-                        if total_pages > MAX_TOTAL_PDF_PAGES:
-                            raise ValueError("Limite total de páginas PDF excedido.")
-                        summary["pages"] += 1
-                        if not text.strip():
-                            summary["pages_without_text"].append(page)
-                    for definition in extract_definitions(text):
-                        definition_count += 1
-                        if definition_count > MAX_DEFINITIONS:
-                            raise ValueError("Limite de definições de siglas excedido.")
-                        db.execute("INSERT INTO terminology VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                                   (definition.acronym, definition.expansion, normalize(definition.expansion), document.source, page, definition.first_line, definition.last_line, definition.excerpt, method))
-                    for passage in chunk_text(document.source, text, page, method):
-                        count += 1
-                        if count > MAX_CHUNKS:
-                            raise ValueError("Limite de fragmentos excedido")
-                        db.execute("INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?)",
-                                   (passage.source, passage.first_line, passage.last_line, passage.page, passage.method, passage.text))
-                if is_pdf:
+            db.execute("CREATE INDEX terminology_source ON terminology(source)")
+            db.execute("CREATE TABLE documents(source TEXT PRIMARY KEY, digest TEXT, config TEXT, summary TEXT, first_row INTEGER, last_row INTEGER, definitions INTEGER)")
+            for file_number, document in enumerate(documents, 1):
+                if progress: progress({"file":document.source,"file_number":file_number,"files":len(documents),"page":0})
+                first = count+1
+                start_definitions = definition_count
+                saved = old.execute("SELECT summary, first_row, last_row, definitions FROM documents WHERE source=? AND digest=? AND config=?", (document.source,document.digest,config_key)).fetchone() if old else None
+                if saved:
+                    summary, low, high, definitions = saved
+                    db.executemany("INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?)", old.execute("SELECT source,first_line,last_line,page,method,body FROM passages WHERE rowid BETWEEN ? AND ? ORDER BY rowid",(low,high)))
+                    db.executemany("INSERT INTO terminology VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", old.execute("SELECT * FROM terminology WHERE source=? ORDER BY rowid",(document.source,)))
+                    count += max(0,high-low+1)
+                    definition_count += definitions
+                    summary = json.loads(summary)
+                    reused += 1
+                else:
+                    pages = extract_pdf(document.path,image_hints=config.enabled) if document.is_pdf else [(None, document.path.read_text(encoding="utf-8-sig"))]
+                    summary = {"source": document.source, "pages": 0, "pages_without_text": []} if document.is_pdf else None
+                    if summary is not None and config.enabled:
+                        summary["ocr_pages"] = []
+                    with ExitStack() as stack:
+                        renderer=None
+                        for record in pages:
+                            page,text=record[:2]
+                            mixed_scan=len(record)==3 and record[2]
+                            if progress and page is not None: progress({"file":document.source,"file_number":file_number,"files":len(documents),"page":page})
+                            method = "text"
+                            # Evita OCR em páginas textuais curtas legítimas (siglas, títulos).
+                            unreadable = not text.strip() or text.count("�") > len(text)*.2
+                            if document.is_pdf and (unreadable or mixed_scan) and config.enabled:
+                                executable = executable or ocr.engine(config)
+                                if renderer is None: renderer=stack.enter_context(ocr.open_document(document.path))
+                                recognized=ocr.recognize(renderer,page,config,executable)
+                                if unreadable or len(recognized.strip())>len(text.strip()):
+                                    text=recognized
+                                    method="ocr"
+                                summary["ocr_pages"].append(page)
+                            if summary is not None:
+                                summary["pages"] += 1
+                                if not text.strip():
+                                    summary["pages_without_text"].append(page)
+                            for definition in extract_definitions(text):
+                                definition_count += 1
+                                db.execute("INSERT INTO terminology VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                           (definition.acronym, definition.expansion, normalize(definition.expansion), document.source, page, definition.first_line, definition.last_line, definition.excerpt, method))
+                            for passage in chunk_text(document.source, text, page, method):
+                                count += 1
+                                db.execute("INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?)",
+                                           (passage.source, passage.first_line, passage.last_line, passage.page, passage.method, passage.text))
+                if file_digest(document.path) != document.digest:
+                    raise ValueError("Documento alterado durante a indexação; tente novamente.")
+                if summary is not None:
                     pdf_summary.append(summary)
+                db.execute("INSERT INTO documents VALUES (?,?,?,?,?,?,?)", (document.source,document.digest,config_key,json.dumps(summary,ensure_ascii=False),first,count,definition_count-start_definitions))
             db.execute("INSERT INTO index_meta VALUES (1, ?, ?, ?, ?, ?)",
                        (fingerprint, len(documents), count, json.dumps(pdf_summary, ensure_ascii=False), definition_count))
+        if old:
+            old.close()
+            old = None
         os.replace(temporary, index)
     except sqlite3.Error as exc:
         raise RuntimeError("Não foi possível criar o índice SQLite/FTS5.") from exc
     finally:
+        if old: old.close()
         Path(temporary).unlink(missing_ok=True)
-    return {"skill_id": skill, "files": len(documents), "passages": count, "index_state": "rebuilt", "pdf_summary": pdf_summary, "definitions": definition_count}
+    return {"skill_id": skill, "files": len(documents), "passages": count, "index_state": "rebuilt", "pdf_summary": pdf_summary, "definitions": definition_count, "reused_files": reused}
 
-def rebuild(root: Path, skill: str) -> dict:
+def rebuild(root: Path, skill: str, progress=None) -> dict:
     source_dir, index = knowledge_paths(root, skill)
     source_dir.mkdir(parents=True, exist_ok=True)
     _metadata(index)  # Não substituir índice de versão futura.
-    return _write_snapshot(root, skill, *scan(root, skill))
+    return _write_snapshot(root, skill, *scan(root, skill), progress=progress)
 
 def ensure_index(root: Path, skill: str) -> dict:
     """Cria/atualiza somente o índice solicitado; não usa versões antigas em caso de falha."""

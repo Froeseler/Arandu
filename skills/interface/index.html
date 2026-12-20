@@ -4,9 +4,10 @@
 <div class="shell">
 <aside class="sidebar">
   <div class="brand"><span class="brand-mark" aria-hidden="true">A</span><div><strong>arandu<span>.</span></strong><small>STUDIO</small></div></div>
-  <button class="primary new-skill" id="nav-create"><span>＋</span> Nova Super Skill</button>
+  <button class="primary new-skill" id="nav-create"><span>＋</span> Novo especialista</button>
   <div class="nav-label">AMBIENTE</div>
   <button class="nav active" id="nav-home"><span class="nav-symbol">▦</span> Visão geral</button>
+  <button class="nav" id="nav-chat"><span class="nav-symbol">◉</span> Chat com especialistas</button>
   <div class="nav-label">SUPER SKILLS <span id="skill-count"></span></div>
   <nav id="skill-list" aria-label="Skills"></nav>
   <div class="sidebar-foot"><div class="local-indicator"><i></i> Ambiente local</div><small id="version">Arandu</small></div>
@@ -15,25 +16,36 @@
 <header class="topbar"><div class="breadcrumb">Workspace <span>/</span> <strong id="crumb">Visão geral</strong></div><span class="connection"><i></i> Dados locais</span></header>
 <div class="content">
 <section id="home-view" class="view">
-  <div class="hero"><div><p class="eyebrow">ARANDU STUDIO</p><h1>Seu laboratório de especialistas.</h1><p class="subtitle">Crie Super Skills, organize suas bases de conhecimento e prepare exemplos para especializar modelos de IA.</p><button id="hero-create" class="primary">Criar especialista <span>→</span></button></div><div class="hero-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit orbit-three"></div><div class="art-center">A</div><span class="sat sat-one">✦</span><span class="sat sat-two">⊕</span><span class="sat sat-three">◈</span></div></div>
+  <div class="hero"><div><p class="eyebrow">ARANDU STUDIO</p><h1>Seu laboratório de especialistas.</h1><p class="subtitle">Importe conhecimento, transforme seus documentos em bases RAG e consulte o especialista mais adequado no chat.</p><button id="hero-create" class="primary">Criar especialista <span>→</span></button></div><div class="hero-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit orbit-three"></div><div class="art-center">A</div><span class="sat sat-one">✦</span><span class="sat sat-two">⊕</span><span class="sat sat-three">◈</span></div></div>
   <div class="metrics"><div class="metric"><small>SKILLS ATIVAS</small><strong id="metric-skills">—</strong><span>Biblioteca local</span></div><div class="metric"><small>MODELOS CATALOGADOS</small><strong id="metric-models">—</strong><span>Instalação não verificada</span></div><div class="metric"><small>TREINAMENTO</small><strong class="metric-word">Preparação</strong><span>Datasets supervisionados</span></div></div>
-  <div class="section-head"><div><h2>Biblioteca de Super Skills</h2><p>Escolha uma skill para acessar seus recursos.</p></div><button id="library-create" class="secondary">＋ Nova Super Skill</button></div>
+  <div class="section-head"><div><h2>Biblioteca de Super Skills</h2><p>Escolha uma skill para acessar seus recursos.</p></div><button id="library-create" class="secondary">＋ Novo especialista</button></div>
   <div id="skill-cards" class="skill-cards"></div>
   <div class="workflow"><h2>Da ideia à especialização</h2><div class="step-track"><div><b>01</b><strong>Definir</strong><small>Objetivo e instruções</small></div><div><b>02</b><strong>Fundamentar</strong><small>Acervo e índice RAG</small></div><div><b>03</b><strong>Curar</strong><small>Exemplos revisados</small></div><div><b>04</b><strong>Validar</strong><small>Teste local</small></div></div></div>
 </section>
 <section id="create-view" class="view" hidden>
- <div class="page-head"><p class="eyebrow">NOVO ESPECIALISTA</p><h1>Criar Super Skill</h1><p class="subtitle">Configure o comportamento do especialista. Os modelos-base continuam independentes.</p></div>
+ <div class="page-head"><p class="eyebrow">NOVO ESPECIALISTA</p><h1>Criar especialista por conhecimento</h1><p class="subtitle">Escolha o assunto e importe materiais. O especialista usará um modelo-base com as fontes recuperadas do seu acervo.</p></div>
  <form id="create-form" class="panel form-panel">
-  <h2>Identidade e instruções</h2>
+  <h2>Conhecimento do especialista</h2>
+  <label>Materiais (opcional)<input id="create-files" type="file" accept=".pdf,.txt,.md" multiple><small>PDFs até 2 GiB por arquivo, sem teto fixo de páginas. Texto UTF-8 até 2 MiB.</small></label>
+  <label><input type="checkbox" name="ocr" checked> Usar OCR em páginas sem texto útil (Tesseract português e inglês)</label>
   <div class="form-grid"><label>Nome da skill<input name="title" maxlength="160" required placeholder="Ex.: Primeiros socorros"></label><label>Identificador<input name="id" pattern="[a-z0-9][a-z0-9_\-]*" maxlength="80" required placeholder="primeiros-socorros"></label></div>
-  <label>Descrição<textarea name="description" maxlength="4096" required rows="3" placeholder="Que problemas este especialista deve resolver?"></textarea></label>
+  <label>Descrição<textarea name="description" maxlength="4096" required rows="3" placeholder="Ex.: protocolos de atendimento pré-hospitalar"></textarea></label>
   <label>Palavras-chave <small>Separadas por vírgula</small><input name="keywords" placeholder="ressuscitação, emergência, atendimento"></label>
   <div class="assist"><label>Modelo para sugestões<select id="design-model"></select></label><button type="button" class="secondary" id="design-button">Sugerir instruções com IA</button></div>
   <div id="design-result" class="notice" hidden><div><strong>Sugestão para revisão</strong><pre id="design-text"></pre><button type="button" id="apply-design" class="secondary">Usar como instruções</button></div></div>
   <label>Instruções do especialista<textarea name="instructions" required maxlength="16000" rows="7">Responda com base no conhecimento autorizado desta skill. Cite evidências quando disponíveis. Indique incerteza quando faltarem informações e não invente dados.</textarea></label>
   <div class="notice"><span>◉</span><div><strong>Privado por padrão</strong><p>A Super Skill será criada no computador, sem permissões de rede ou execução de código.</p></div></div>
-  <div class="actions"><button type="button" id="cancel-create" class="secondary">Cancelar</button><button class="primary" type="submit">Criar skill →</button></div>
+  <div class="actions"><button type="button" id="cancel-create" class="secondary">Cancelar</button><button class="primary" type="submit">Criar especialista e indexar →</button></div>
  </form>
+</section>
+<section id="chat-view" class="view" hidden>
+ <div class="page-head"><h1>Chat com especialistas</h1><p class="subtitle">O Arandu consulta o conhecimento local antes de responder. Se não encontrar evidência suficiente, informa a limitação.</p></div>
+ <div class="panel"><form id="chat-form" class="form-panel">
+  <div class="form-grid"><label>Especialista<select id="chat-skill" name="skill"></select></label><label>Modelo local<select id="chat-model" name="model"></select></label><label>Busca<select name="retrieval"><option value="lexical">Textual (RAG)</option><option value="hybrid">Híbrida (índice vetorial opcional)</option></select></label></div>
+  <div id="chat-history" class="chat-history" aria-live="polite"></div>
+  <label>Pergunta<textarea name="prompt" required maxlength="32768" rows="3" placeholder="Pergunte sobre seus documentos…"></textarea></label>
+  <div class="actions"><button class="secondary" type="button" id="chat-reset">Limpar conversa</button><button class="primary" type="submit">Consultar especialista →</button></div>
+ </form></div>
 </section>
 <section id="detail-view" class="view" hidden>
  <div class="page-head detail-head"><div><p class="eyebrow" id="detail-id"></p><h1 id="detail-title"></h1><p class="subtitle" id="detail-description"></p></div><span class="pill"><i></i> Super Skill local</span></div>
@@ -41,7 +53,7 @@
  <div class="tabs" role="tablist" aria-label="Recursos da skill"><button class="tab active" data-tab="knowledge" role="tab" aria-selected="true">Conhecimento</button><button class="tab" data-tab="training" role="tab" aria-selected="false">Treinamento</button><button class="tab" data-tab="test" role="tab" aria-selected="false">Laboratório</button><button class="tab" data-tab="settings" role="tab" aria-selected="false">Configuração</button></div>
  <div id="tab-knowledge" class="tab-panel">
   <div class="panel"><div class="section-head compact"><div><h2>Acervo de conhecimento</h2><p>Importe arquivos TXT, Markdown ou PDF para esta skill.</p></div><button id="reindex" class="secondary">↻ Atualizar índice</button></div>
-   <form class="upload" id="upload-form"><div class="upload-icon">⇧</div><div><strong>Adicionar documento</strong><p>PDF até 32 MiB · texto UTF-8 até 2 MiB</p><input id="upload-file" type="file" accept=".txt,.md,.pdf" required></div><button class="primary" type="submit">Importar</button></form><div id="document-list" class="items"></div>
+   <form class="upload" id="upload-form"><div class="upload-icon">⇧</div><div><strong>Adicionar documento</strong><p>PDF até 2 GiB, sem teto fixo de páginas · TXT/MD até 2 MiB</p><input id="upload-file" type="file" accept=".txt,.md,.pdf" multiple required></div><button class="primary" type="submit">Importar</button></form><div id="document-list" class="items"></div><p id="pdf-info"></p><p id="ocr-info"></p><form id="ocr-form" class="form-panel inner"><div class="form-grid"><label><input type="checkbox" name="enabled"> OCR automático</label><label>Idioma OCR<select name="language"><option value="por+eng">Português + Inglês</option><option value="por">Português</option><option value="eng">Inglês</option></select></label></div><button class="secondary" type="submit">Salvar configuração OCR</button></form><button type="button" class="secondary" id="export-context">Gerar arquivo de contexto JSONL</button><p id="context-result" class="result-path"></p>
   </div>
  </div>
  <div id="tab-training" class="tab-panel" hidden>

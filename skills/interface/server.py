@@ -4,6 +4,8 @@ import binascii
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import io
+from urllib.parse import unquote
 import os
 from pathlib import Path
 import secrets
@@ -11,7 +13,7 @@ import tempfile
 import threading
 import webbrowser
 
-from core import __version__, knowledge, memory, rag, skill_manager
+from core import __version__, knowledge, memory, rag, skill_manager, ocr
 from skills.training import trainer, dataset
 from core.catalog import load_skills, load_models
 from core.orchestrator import Orchestrator
@@ -47,47 +49,73 @@ def _documents(root,sid):
                     raise ValueError("Limite de documentos da skill excedido.")
     return result
 
-def _upload(root,sid,data):
+def _upload_stream(root,sid,filename,stream,size):
     _skill(root,sid)
-    filename=_text(data.get("name"),200)
-    if "/" in filename or "\\" in filename:
-        raise ValueError("Envie somente um nome de arquivo, não um caminho.")
-    name="knowledge/"+filename
+    filename=_text(filename,200)
     limit=skill_manager.validate_document_name(filename)
-    try:
-        raw=base64.b64decode(data.get("content",""),validate=True)
-    except (ValueError,TypeError,binascii.Error) as exc:
-        raise ValueError("Arquivo codificado inválido.") from exc
-    if not raw or len(raw)>limit:
-        raise ValueError("Arquivo vazio ou excede o tamanho permitido.")
-    if filename.lower().endswith(".pdf"):
-        if not raw.startswith(b"%PDF-"):
-            raise ValueError("Arquivo não parece ser PDF.")
-    elif "\x00" in raw.decode("utf-8-sig"):
-        raise ValueError("Texto binário não permitido.")
+    if not 0<size<=limit:
+        raise ValueError("Arquivo vazio ou excede a proteção de tamanho.")
     existing=_documents(root,sid)
-    if len(existing)>=knowledge.MAX_FILES or sum(x["bytes"] for x in existing)+len(raw)>knowledge.MAX_TOTAL_BYTES:
-        raise ValueError("Limite de acervo excedido.")
+    if len(existing)>=knowledge.MAX_FILES:
+        raise ValueError("Limite de documentos do acervo excedido.")
     if any(x["name"].casefold()==filename.casefold() for x in existing):
         raise ValueError("Arquivo com esse nome já existe.")
     source,_=paths(root,sid)
     source.mkdir(parents=True,exist_ok=True)
     target=under(root.resolve(),source/filename)
-    with target.open("xb") as out:
-        try:
-            out.write(raw)
-        except BaseException:
-            out.close()
-            target.unlink(missing_ok=True)
-            raise
-    return {"name":filename,"bytes":len(raw)}
+    fd,tmp=tempfile.mkstemp(prefix=".upload-",dir=source)
+    temporary=Path(tmp)
+    try:
+        with os.fdopen(fd,"wb") as out:
+            remaining=size
+            while remaining:
+                block=stream.read(min(1024*1024,remaining))
+                if not block: raise ValueError("Envio incompleto.")
+                out.write(block)
+                remaining-=len(block)
+        if filename.lower().endswith(".pdf"):
+            with temporary.open("rb") as inp:
+                if not inp.read(1024).startswith(b"%PDF-"):
+                    raise ValueError("Arquivo não parece ser PDF.")
+        elif "\x00" in temporary.read_text(encoding="utf-8-sig"):
+            raise ValueError("Texto binário não permitido.")
+        # Publica somente após validação e nunca sobrescreve arquivo existente.
+        os.link(temporary,target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return {"name":filename,"bytes":size}
+
+def _upload(root,sid,data):
+    # Compatibilidade para clientes antigos; o Studio usa upload binário por fluxo.
+    try:
+        raw=base64.b64decode(data.get("content",""),validate=True)
+    except (ValueError,TypeError,binascii.Error) as exc:
+        raise ValueError("Arquivo codificado inválido.") from exc
+    return _upload_stream(root,sid,data.get("name"),io.BytesIO(raw),len(raw))
+
+def export_context(root,sid):
+    """JSONL privado de fragmentos referenciados, sem inventar pares de treinamento."""
+    import sqlite3
+    from contextlib import closing
+    info=knowledge.ensure_index(root,sid)
+    _,index=paths(root,sid)
+    target=under(root.resolve(),index.parent/"context.jsonl")
+    fd,tmp=tempfile.mkstemp(prefix=".context-",dir=index.parent)
+    try:
+        with os.fdopen(fd,"w",encoding="utf-8") as out, closing(sqlite3.connect(index.resolve().as_uri()+"?mode=ro",uri=True)) as db:
+            for source,page,method,first,last,body in db.execute("SELECT source,page,method,first_line,last_line,body FROM passages ORDER BY rowid"):
+                out.write(json.dumps({"specialist":sid,"source":source,"page":page,"method":method,"first_line":first,"last_line":last,"text":body},ensure_ascii=False)+"\n")
+        os.replace(tmp,target)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+    return {"path":str(target),"passages":info["passages"]}
 
 def detail(root,sid):
     skill=_skill(root,sid)
     local=folder(root,sid)
     editable=under(root.resolve(),local/".local.json").is_file()
     return {"skill":asdict(skill),"editable":editable,"documents":_documents(root,sid),
-            "index":knowledge.index_status(root,sid),"memory":memory.status(root,sid),
+            "index":knowledge.index_status(root,sid),"ocr":asdict(ocr.settings(root,sid)),"memory":memory.status(root,sid),
             "examples":dataset._examples(root,sid)}
 
 def dispatch(root,data):
@@ -95,7 +123,7 @@ def dispatch(root,data):
         raise ValueError("Requisição inválida.")
     action=data.get("action")
     if action=="catalog":
-        skills=[{"id":s.id,"title":s.title,"description":s.description} for s in load_skills(root/"skills").values() if not s.permissions]
+        skills=[{"id":s.id,"title":s.title,"description":s.description,"manual_only":s.manual_only} for s in load_skills(root/"skills").values() if not s.permissions]
         models=[{"id":m.id,"name":m.name,"backend":m.backend} for m in load_models(root/"models").values()
                 if m.kind=="llm" and m.backend in ("demo","ollama") and not m.name.lower().endswith(("-cloud",":cloud"))]
         return {"version":__version__,"skills":skills,"models":models}
@@ -112,7 +140,14 @@ def dispatch(root,data):
             raise ValueError("Informe até 30 palavras-chave.")
         return skill_manager.create(root,_text(data.get("id"),80),_text(data.get("title"),160),
               _text(data.get("description"),4096),instructions=_text(data.get("instructions"),16000),
-              keywords=[_text(k,100) for k in keys])
+              keywords=[_text(k,100) for k in keys], ocr_enabled=data.get("ocr",True))
+    if action=="chat":
+        app=Orchestrator(root)
+        sid=_text(data.get("skill","auto"),80)
+        if sid!="auto" and _skill(root,sid).manual_only: raise ValueError("Escolha um especialista de conhecimento.")
+        context=data.get("context","")
+        if not isinstance(context,str) or len(context)>8192: raise ValueError("Histórico inválido.")
+        return asdict(rag.answer(app,_text(data.get("prompt"),32768),_text(data.get("model"),80),sid,root,context=context,retrieval=data.get("retrieval","lexical")))
     sid=_text(data.get("skill"),80)
     _skill(root,sid)
     if action=="detail": return detail(root,sid)
@@ -137,6 +172,20 @@ def dispatch(root,data):
         return detail(root,sid)
     if action=="upload": return _upload(root,sid,data)
     if action=="index": return knowledge.rebuild(root,sid)
+    if action=="context_export": return export_context(root,sid)
+    if action=="ocr_settings":
+        if type(data.get("enabled")) is not bool: raise ValueError("Estado OCR inválido.")
+        language=data.get("language","por+eng")
+        if language not in ("por+eng","por","eng"): raise ValueError("Idioma OCR inválido.")
+        local=folder(root,sid)
+        target=under(root.resolve(),local/"ocr.toml")
+        fd,tmp=tempfile.mkstemp(prefix=".ocr-",dir=local)
+        try:
+            with os.fdopen(fd,"w",encoding="utf-8") as out:
+                out.write(f'enabled = {str(data["enabled"]).lower()}\nlanguage = "{language}"\ndpi = 200\n')
+            os.replace(tmp,target)
+        finally: Path(tmp).unlink(missing_ok=True)
+        return detail(root,sid)
     if action=="memory":
         if type(data.get("enabled")) is not bool: raise ValueError("Estado de memória inválido.")
         return memory.set_enabled(root,sid,data["enabled"])
@@ -160,6 +209,8 @@ def make_server(root,port=0):
     assets=under(root,root/"skills"/"interface")
     token=secrets.token_urlsafe(32)
     lock=threading.Lock()
+    progress_lock=threading.Lock()
+    progress={}
     class Handler(BaseHTTPRequestHandler):
         protocol_version="HTTP/1.0"
         def setup(self):
@@ -198,18 +249,40 @@ def make_server(root,port=0):
             if (not self._host_ok() or self.headers.get_all("Origin")!=[origin]
                 or not secrets.compare_digest(self.headers.get("X-Arandu-Token","").encode("utf-8"),token.encode("ascii"))):
                 return self._json(403,{"error":"Acesso local não autorizado."})
-            if self.path!="/api" or self.headers.get("Content-Type")!="application/json" or self.headers.get("Transfer-Encoding"):
+            if self.headers.get("Transfer-Encoding"):
                 return self._json(400,{"error":"Requisição inválida."})
             try:
                 lengths=self.headers.get_all("Content-Length")
                 if not lengths or len(lengths)!=1: raise ValueError("Tamanho inválido.")
                 n=int(lengths[0])
-                if not 0<n<=MAX_BODY: raise ValueError("Tamanho inválido.")
-                raw=self.rfile.read(n)
-                if len(raw)!=n: raise ValueError("Corpo incompleto.")
-                data=json.loads(raw)
-                with lock:
-                    result=dispatch(root,data)
+                if self.path=="/upload" and self.headers.get("Content-Type")=="application/octet-stream":
+                    sid=self.headers.get("X-Arandu-Skill","")
+                    name=unquote(self.headers.get("X-Arandu-Name",""),errors="strict")
+                    with lock:
+                        result=_upload_stream(root,sid,name,self.rfile,n)
+                elif self.path=="/api" and self.headers.get("Content-Type")=="application/json":
+                    if not 0<n<=MAX_BODY: raise ValueError("Tamanho inválido.")
+                    raw=self.rfile.read(n)
+                    if len(raw)!=n: raise ValueError("Corpo incompleto.")
+                    data=json.loads(raw)
+                    if not isinstance(data,dict): raise ValueError("Requisição inválida.")
+                    if data.get("action")=="index_progress":
+                        with progress_lock: result=dict(progress)
+                    else:
+                        with lock:
+                            if data.get("action")=="index":
+                                sid=_text(data.get("skill"),80)
+                                _skill(root,sid)
+                                def update(value):
+                                    with progress_lock: progress.update(value,skill=sid)
+                                try:
+                                    result=knowledge.rebuild(root,sid,progress=update)
+                                finally:
+                                    with progress_lock: progress.clear()
+                            else:
+                                result=dispatch(root,data)
+                else:
+                    raise ValueError("Requisição inválida.")
                 self._json(200,result)
             except (ValueError,PermissionError,RuntimeError,OSError,TypeError) as exc:
                 self._json(400,{"error":str(exc) or "Operação inválida."})

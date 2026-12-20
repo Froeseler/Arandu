@@ -28,10 +28,12 @@ def validate_document_name(name):
         or name.split(".")[0].casefold() in RESERVED or any(unicodedata.category(c) in ("Cc","Cf") or c in '<>:"|?*/\\' for c in name)
         or Path(name).suffix.lower() not in (".txt",".md",".pdf")):
         raise ValueError("Nome de documento inválido.")
-    return 32*1024*1024 if name.lower().endswith(".pdf") else 2*1024*1024
+    from .knowledge import MAX_PDF_BYTES, MAX_FILE_BYTES
+    return MAX_PDF_BYTES if name.lower().endswith(".pdf") else MAX_FILE_BYTES
 
-def create(root,skill,title,description="",*,instructions=None,keywords=None):
+def create(root,skill,title,description="",*,instructions=None,keywords=None, ocr_enabled=True):
     """Criar uma skill declarativa local, com ID único e diretório próprio."""
+    if type(ocr_enabled) is not bool: raise ValueError("Configuração OCR inválida.")
     item={"schema_version":1,"id":skill,"title":title,"permissions":[],"description":description}
     if keywords is not None:
         item["keywords"]=keywords
@@ -58,6 +60,7 @@ def create(root,skill,title,description="",*,instructions=None,keywords=None):
         (staged/"knowledge").mkdir()
         for name,data in payload.items():
             (staged/name).write_bytes(data)
+        (staged/"ocr.toml").write_text(f'enabled = {str(ocr_enabled).lower()}\nlanguage = "por+eng"\ndpi = 200\n',encoding="utf-8")
         (staged/".local.json").write_text('{"created_locally":true}',encoding="utf-8")
         if folder(root,skill) is not None or target.exists():
             raise ValueError("Destino criado durante a criação.")
