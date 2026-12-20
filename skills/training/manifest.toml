@@ -1,0 +1,6 @@
+schema_version = 1
+id = "training"
+title = "Treinamento"
+permissions = []
+description = "Orientar criação de especialistas, preparação de exemplos, avaliação e treinamento LoRA ou QLoRA local."
+manual_only = true

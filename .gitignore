@@ -1,4 +1,5 @@
 .venv/
+.trainer-venv/
 __pycache__/
 *.py[cod]
 .env
@@ -12,33 +13,31 @@ __pycache__/
 *.log
 data/*
 !data/.gitkeep
-shared/*
-!shared/.gitkeep
 models/**/weights/
-skills/**/adapter/
-skills/**/dataset/
-skills/*/*/knowledge/
-# Recursos privados de cada skill, independentemente da categoria.
-skills/**/knowledge/
-skills/**/index/
-skills/**/memory/
-skills/**/resources/
-skills/**/config/ocr.toml
-skills/**/.migration-*/
-!skills/knowledge/
-!skills/knowledge/.gitkeep
-# Pacotes e instalações locais nunca são publicados implicitamente.
+# Super Skills criadas localmente são privadas por padrão.
+skills/*
+!skills/interface/
+!skills/training/
+skills/interface/*
+!skills/interface/manifest.toml
+!skills/interface/SKILL.md
+!skills/interface/ocr.example.toml
+!skills/interface/server.py
+!skills/interface/index.html
+!skills/interface/studio.css
+!skills/interface/studio.js
+skills/training/*
+!skills/training/manifest.toml
+!skills/training/SKILL.md
+!skills/training/dataset.py
+!skills/training/trainer.py
+!skills/training/worker.py
+!skills/training/requirements.txt
+# Arquivos históricos permanecem privados se existirem.
 *.arandu
-skills/installed/
-skills/**/.disabled
-.arandu-export-*
-# Layout compacto: estado local e configuração ativa.
-skills/**/state/
-skills/**/ocr.toml
-skills/**/.compact
-# Chaves públicas exportadas e arquivos de identidade (dados privados em data/).
 *.arandu.pub
 identity.pem
 publishers.sqlite3*
 
-.trainer-venv/
+# Dados antigos de compartilhamento nunca são publicados.
+shared/

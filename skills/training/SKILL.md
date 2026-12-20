@@ -1,4 +1,4 @@
-# Arandu Studio
+# Treinamento de Super Skills
 
 Ajude o operador a definir o objetivo, limites e instruções de uma nova skill.
 Sugira palavras-chave, documentos relevantes e exemplos de perguntas e respostas.

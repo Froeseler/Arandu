@@ -10,8 +10,8 @@ import time
 import sys
 import math
 
-from .catalog import load_models, load_skills
-from .skill_storage import folder, under
+from core.catalog import load_models, load_skills
+from core.skill_storage import folder, under
 
 RUN_ID=re.compile(r"run-[0-9a-f]{16}")
 SNAPSHOT=re.compile(r"snapshot-[0-9a-f]{16}")
@@ -55,7 +55,9 @@ def check_weights(root,model):
     return directory
 
 def interpreter(root):
-    base=under(root.resolve(),root.resolve()/".trainer-venv")
+    base=under(root.resolve(),root.resolve()/"skills"/"training"/".venv")
+    if not base.exists():
+        base=under(root.resolve(),root.resolve()/".trainer-venv") # compatibilidade com instalações existentes
     # O executável de venv no Linux é normalmente um symlink para Python do host.
     p=base/("Scripts/python.exe" if os.name=="nt" else "bin/python")
     if not p.is_file():
@@ -168,8 +170,10 @@ class Supervisor:
             run="run-"+secrets.token_hex(8)
             stage=under(self.root,state/run)
             # Trava de projeto impede concorrência entre instâncias do Studio.
-            lockfile=under(self.root,self.root/"data"/"trainer.lock")
-            lockfile.parent.mkdir(exist_ok=True)
+            lockfile=under(self.root,self.root/"skills"/"training"/"state"/"trainer.lock")
+            lockfile.parent.mkdir(parents=True,exist_ok=True)
+            if (self.root/"data"/"trainer.lock").exists():
+                raise ValueError("Trava legada de treino encontrada. Confira se o worker anterior foi encerrado.")
             try:
                 with lockfile.open("x",encoding="utf-8") as f: f.write(str(os.getpid()))
             except FileExistsError as exc:
@@ -183,7 +187,7 @@ class Supervisor:
                 env=os.environ.copy()
                 env.update({"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1","HF_DATASETS_OFFLINE":"1","HF_HUB_DISABLE_TELEMETRY":"1","TOKENIZERS_PARALLELISM":"false","PYTHONUNBUFFERED":"1"})
                 env.pop("PYTHONPATH",None)
-                self.process=subprocess.Popen([str(python),"-I",str(self.root/"core"/"trainer_worker.py"),str(request)],cwd=self.root,env=env,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8",errors="replace")
+                self.process=subprocess.Popen([str(python),"-I",str(self.root/"skills"/"training"/"worker.py"),str(request)],cwd=self.root,env=env,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding="utf-8",errors="replace")
                 self.cancelled=False
                 self.job={"id":run,"skill":sid,"state":"starting","message":"Preparando ambiente e checkpoint...","step":0,"total":None,"metrics":[],"created":time.time()}
                 self.thread=threading.Thread(target=self._watch,args=(self.process,stage,skill,lockfile),daemon=True)

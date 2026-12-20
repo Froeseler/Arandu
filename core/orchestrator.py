@@ -51,7 +51,7 @@ class Orchestrator:
         if model_id == "auto":
             backend = self.backends.get("ollama")
             if backend is None:
-                raise ValueError("Backend Ollama indisponível. P2P desativado.")
+                raise ValueError("Backend Ollama indisponível.")
             installed = backend.installed_models()
             model = choose_model(self.models, installed, self.model_order)
             model_reason = "installed_preference"
@@ -83,7 +83,7 @@ class Orchestrator:
                             self.threshold, self.margin)
             except (RuntimeError, ValueError, TypeError, OverflowError):
                 # Falha de classificação não impede a consulta local pela skill geral.
-                skill = self.skills["general"]
+                skill = self.skills["interface"]
                 skill_reason = "semantic_error"
             authorize(skill, model)
         return RoutePlan(model.id, skill.id, skill_reason, model_reason)
@@ -95,7 +95,7 @@ class Orchestrator:
     def execute(self, prompt: str, plan: RoutePlan) -> str:
         if not prompt.strip() or len(prompt) > 32768:
             raise ValueError("Informe uma pergunta de até 32768 caracteres.")
-        if plan.destination != "local" or plan.p2p != "disabled":
+        if plan.destination != "local":
             raise PermissionError("Execução remota desativada.")
         if plan.model_id not in self.models or plan.skill_id not in self.skills:
             raise ValueError("Modelo ou skill do plano não encontrado.")

@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name="arandu-token"]').content;
 let catalog, current, selected, busy = false;
-const glyph = id => id === "studio" ? "◈" : id === "documents" ? "▤" : id === "general" ? "✳" : "✦";
+const glyph = id => id === "training" ? "◈" : id === "documents" ? "▤" : id === "interface" ? "✳" : "✦";
 const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
 function feedback(message,type="ok"){const node=$("feedback");node.textContent=message;node.className="feedback "+type;node.hidden=false;}
 function clearFeedback(){$("feedback").hidden=true;}
@@ -22,7 +22,7 @@ async function task(label,work){
 }
 function view(name,crumb){for(const id of ["home","create","detail"])$(id+"-view").hidden=id!==name;$("crumb").textContent=crumb;document.querySelectorAll(".nav").forEach(n=>n.classList.toggle("active",name==="home"?n.id==="nav-home":name==="detail"&&n.dataset.sid===selected));}
 function showHome(){if(busy)return;selected=null;view("home","Visão geral");clearFeedback();}
-function showCreate(){if(busy)return;selected=null;view("create","Nova skill");clearFeedback();$("create-form").reset();$("design-result").hidden=true;}
+function showCreate(){if(busy)return;selected=null;view("create","Nova Super Skill");clearFeedback();$("create-form").reset();$("design-result").hidden=true;}
 function renderCatalog(){
  $("skill-count").textContent=catalog.skills.length;$("metric-skills").textContent=catalog.skills.length;$("metric-models").textContent=catalog.models.length;$("version").textContent="Arandu "+catalog.version;
  $("skill-list").replaceChildren();$("skill-cards").replaceChildren();
@@ -53,7 +53,7 @@ function openSkill(id){return task("Carregando especialista…",async()=>{const 
 for(const id of ["nav-create","hero-create","library-create"])$(id).onclick=showCreate;
 $("nav-home").onclick=showHome;$("cancel-create").onclick=showHome;
 for(const b of document.querySelectorAll(".tab"))b.onclick=()=>{if(!busy){tab(b.dataset.tab);if(b.dataset.tab==="training")refreshTrainer(true);}};
-$("create-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));fields.keywords=fields.keywords.split(",").map(x=>x.trim()).filter(Boolean);task("Criando skill…",async()=>{await api("create",fields);await refreshCatalog();const data=await api("detail",{skill:fields.id});selected=fields.id;renderDetail(data);view("detail",data.skill.title);tab("knowledge");$("test-result").hidden=true;$("export-result").textContent="";feedback("Skill criada com sucesso.");});};
+$("create-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));fields.keywords=fields.keywords.split(",").map(x=>x.trim()).filter(Boolean);task("Criando skill…",async()=>{await api("create",fields);await refreshCatalog();const data=await api("detail",{skill:fields.id});selected=fields.id;renderDetail(data);view("detail",data.skill.title);tab("knowledge");$("test-result").hidden=true;$("export-result").textContent="";feedback("Super Skill criada com sucesso.");});};
 $("design-button").onclick=()=>{const f=$("create-form").elements;const title=f.title.value,description=f.description.value;task("Gerando sugestão no modelo local…",async()=>{const out=await api("design",{title,description,model:$("design-model").value});$("design-text").textContent=out.suggestion;$("design-result").hidden=false;feedback("Sugestão gerada. Revise antes de usar.");});};
 $("apply-design").onclick=()=>{$("create-form").elements.instructions.value=$("design-text").textContent.slice(0,16000);$("design-result").hidden=true;};
 $("edit-form").onsubmit=e=>{e.preventDefault();const value=e.target.elements.instructions.value;task("Salvando instruções…",async()=>{renderDetail(await api("instructions",{skill:selected,instructions:value}));feedback("Instruções salvas.");});};
@@ -69,7 +69,7 @@ function trainerCard(title,main,sub){const d=el("div");d.append(el("small",title
 function renderHardware(data){
  trainerHardware=data;
  const h=$("trainer-hardware");h.replaceChildren();
- h.append(trainerCard("Ambiente",data.environment?"Encontrado":"Não instalado",data.environment?"Dependências verificadas ao iniciar.":"Siga o README para instalar o ambiente .trainer-venv."));
+ h.append(trainerCard("Ambiente",data.environment?"Encontrado":"Não instalado",data.environment?"Dependências verificadas ao iniciar.":"Siga o README para instalar o ambiente da Super Skill Treinamento."));
  h.append(trainerCard("CPU / RAM",String(data.cpu_threads||"—")+" threads",data.ram?Math.round(data.ram.available_mib/1024)+" GB livres / "+Math.round(data.ram.total_mib/1024)+" GB":"Memória não detectada"));
  for(const gpu of data.gpus)h.append(trainerCard("GPU NVIDIA",gpu.name,(gpu.used_mib??"—")+" / "+(gpu.total_mib??"—")+" MiB • "+(gpu.utilization??"—")+"% • "+(gpu.temperature??"—")+" °C"));
  if(!data.gpus.length)h.append(trainerCard("GPU","Não detectada","nvidia-smi indisponível ou sem GPU."));

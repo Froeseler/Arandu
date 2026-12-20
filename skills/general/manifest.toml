@@ -1,5 +1,0 @@
-schema_version = 1
-id = "general"
-title = "Assistente geral"
-permissions = []
-description = "Conversação geral, saudações, perguntas de conhecimento geral, explicações de conceitos, brainstorming e sugestões sem análise de material fornecido."

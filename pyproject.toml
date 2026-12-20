@@ -1,10 +1,9 @@
 [project]
 name = "arandu"
-version = "0.0.16"
+version = "0.0.17"
 description = "Ecossistema modular de inteligência artificial local"
 requires-python = ">=3.11"
 dependencies = [
-    "cryptography>=46,<53",
     "pillow>=11,<13",
     "pypdf>=6.21.4,<7",
     "pypdfium2>=4,<6",

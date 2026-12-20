@@ -1,3 +1,4 @@
+from fixtures_project import fixture
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,12 +13,12 @@ class KnowledgeTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = fixture(Path(self.tmp.name))
         self.folder, self.index = knowledge_paths(self.root, "documents")
         self.folder.mkdir(parents=True)
         (self.folder/"manual.md").write_text("Manual sintético\nRCP significa reanimação cardiopulmonar.\n", encoding="utf-8")
         self.backend = Mock()
-        self.app = Orchestrator(ROOT, {"ollama": self.backend, "demo": Mock()})
+        self.app = Orchestrator(self.root, {"ollama": self.backend, "demo": Mock()})
 
     def index_now(self):
         return rebuild(self.root, "documents")
@@ -39,8 +40,8 @@ class KnowledgeTests(unittest.TestCase):
 
     def test_skill_isolation(self):
         self.index_now()
-        rebuild(self.root, "general")
-        self.assertEqual(retrieve(self.root, "general", "RCP"), [])
+        rebuild(self.root, "interface")
+        self.assertEqual(retrieve(self.root, "interface", "RCP"), [])
 
     def test_non_text_excluded(self):
         (self.folder/"secret.png").write_bytes(b"PDF RCP")

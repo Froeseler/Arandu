@@ -1,3 +1,4 @@
+from fixtures_project import project
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,36 +11,37 @@ from core.security import authorize
 ROOT = Path(__file__).resolve().parents[1]
 
 class CoreTests(unittest.TestCase):
+    def setUp(self): self.root=project(self)
     def test_catalog(self):
-        app = Orchestrator(ROOT)
+        app = Orchestrator(self.root)
         self.assertEqual(set(app.models), {"demo", "qwen", "llama", "laya", "bge-m3"})
         self.assertIn("documents", app.skills)
 
     def test_demo(self):
-        self.assertIn("sem IA", Orchestrator(ROOT).ask("olá", "demo", "general"))
+        self.assertIn("sem IA", Orchestrator(self.root).ask("olá", "demo", "interface"))
 
     def test_dispatch(self):
         backend = Mock()
         backend.generate.return_value = "teste"
-        app = Orchestrator(ROOT, {"ollama": backend})
+        app = Orchestrator(self.root, {"ollama": backend})
         self.assertEqual(app.ask("exemplo", "qwen", "documents"), "teste")
         backend.generate.assert_called_once_with("qwen2.5:3b", app.skills["documents"].instructions, "exemplo")
 
     def test_pending_models(self):
-        app = Orchestrator(ROOT)
+        app = Orchestrator(self.root)
         for model in ("laya", "bge-m3"):
             with self.assertRaises(ValueError):
-                app.ask("oi", model, "general")
+                app.ask("oi", model, "interface")
 
     def test_unknown_and_empty(self):
-        app = Orchestrator(ROOT)
-        for args in [("", "demo", "general"), ("hi", "missing", "general"), ("hi", "demo", "missing")]:
+        app = Orchestrator(self.root)
+        for args in [("", "demo", "interface"), ("hi", "missing", "interface"), ("hi", "demo", "missing")]:
             with self.assertRaises(ValueError):
                 app.ask(*args)
 
     def test_privileged_skill_denied(self):
         with self.assertRaises(PermissionError):
-            authorize(Skill("bad", "Teste", "", ("network",)), Orchestrator(ROOT).models["demo"])
+            authorize(Skill("bad", "Teste", "", ("network",)), Orchestrator(self.root).models["demo"])
 
     def test_duplicate_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -2,24 +2,22 @@
 import base64
 import binascii
 from dataclasses import asdict
-from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import secrets
-import sqlite3
 import tempfile
 import threading
 import webbrowser
 
-from . import __version__, knowledge, memory, rag, skill_package as package, trainer
-from .catalog import load_skills, load_models
-from .orchestrator import Orchestrator
-from .skill_storage import folder, paths, under
+from core import __version__, knowledge, memory, rag, skill_manager
+from skills.training import trainer, dataset
+from core.catalog import load_skills, load_models
+from core.orchestrator import Orchestrator
+from core.skill_storage import folder, paths, under
 
 MAX_BODY = 45 * 1024 * 1024
-MAX_EXAMPLES = 1000
 ASSETS = {"": ("index.html","text/html; charset=utf-8"),
           "studio.css": ("studio.css","text/css; charset=utf-8"),
           "studio.js": ("studio.js","text/javascript; charset=utf-8")}
@@ -35,69 +33,6 @@ def _skill(root, sid):
     if skill is None or skill.permissions:
         raise PermissionError("Skill não encontrada, desativada ou não autorizada.")
     return skill
-
-def _dbpath(root,sid):
-    _skill(root,sid)
-    local=folder(root,sid)
-    return under(root.resolve(),local/"state"/"training.sqlite3")
-
-def _examples(root,sid):
-    dbpath=_dbpath(root,sid)
-    if not dbpath.exists():
-        return []
-    with closing(sqlite3.connect(dbpath.as_uri()+"?mode=ro",uri=True)) as db:
-        return [dict(zip(("id","split","question","answer"),row)) for row in
-                db.execute("SELECT id,split,question,answer FROM examples ORDER BY id LIMIT ?",(MAX_EXAMPLES,))]
-
-def _change_example(root,sid,data,remove=False):
-    path=_dbpath(root,sid)
-    if remove:
-        if type(data.get("id")) is not int or not path.is_file():
-            raise ValueError("Exemplo inexistente.")
-    else:
-        q=_text(data.get("question"),4000)
-        a=_text(data.get("answer"),8000)
-        split=data.get("split")
-        if split not in ("train","validation"):
-            raise ValueError("Selecione treinamento ou validação.")
-    path.parent.mkdir(parents=True,exist_ok=True)
-    with closing(sqlite3.connect(path)) as db,db:
-        db.execute("BEGIN IMMEDIATE")
-        db.execute("CREATE TABLE IF NOT EXISTS examples(id INTEGER PRIMARY KEY, split TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL, question_key TEXT NOT NULL UNIQUE)")
-        if remove:
-            if not db.execute("DELETE FROM examples WHERE id=?",(data["id"],)).rowcount:
-                raise ValueError("Exemplo inexistente.")
-        else:
-            if db.execute("SELECT count(*) FROM examples").fetchone()[0]>=MAX_EXAMPLES:
-                raise ValueError("Limite de exemplos atingido.")
-            key=" ".join(q.casefold().split())
-            try:
-                db.execute("INSERT INTO examples(split,question,answer,question_key) VALUES(?,?,?,?)",(split,q,a,key))
-            except sqlite3.IntegrityError as exc:
-                raise ValueError("Pergunta duplicada; evite repetir exemplos entre treinamento e validação.") from exc
-
-def _export_dataset(root,sid):
-    skill=_skill(root,sid)
-    entries=_examples(root,sid)
-    counts={split:sum(e["split"]==split for e in entries) for split in ("train","validation")}
-    if not all(counts.values()):
-        raise ValueError("Adicione pelo menos um exemplo em cada conjunto antes de exportar (não é critério de qualidade).")
-    dest=under(root.resolve(),folder(root,sid)/"dataset")
-    dest.mkdir(exist_ok=True)
-    # Uma exportação nova não substitui snapshots anteriores.
-    with tempfile.TemporaryDirectory(prefix=".export-",dir=dest) as temp:
-        staging=Path(temp)/"snapshot"
-        staging.mkdir()
-        for split in counts:
-            with (staging/(split+".jsonl")).open("w",encoding="utf-8") as out:
-                for e in entries:
-                    if e["split"]==split:
-                        messages=[{"role":"system","content":skill.instructions},
-                                  {"role":"user","content":e["question"]},{"role":"assistant","content":e["answer"]}]
-                        out.write(json.dumps({"messages":messages},ensure_ascii=False)+"\n")
-        token="snapshot-"+secrets.token_hex(8)
-        staging.rename(dest/token)
-    return {"directory":str(dest/token),"counts":counts,"trained":False}
 
 def _documents(root,sid):
     source,_=paths(root,sid)
@@ -118,12 +53,12 @@ def _upload(root,sid,data):
     if "/" in filename or "\\" in filename:
         raise ValueError("Envie somente um nome de arquivo, não um caminho.")
     name="knowledge/"+filename
-    package._name(name)
+    limit=skill_manager.validate_document_name(filename)
     try:
         raw=base64.b64decode(data.get("content",""),validate=True)
     except (ValueError,TypeError,binascii.Error) as exc:
         raise ValueError("Arquivo codificado inválido.") from exc
-    if not raw or len(raw)>package._limit(name):
+    if not raw or len(raw)>limit:
         raise ValueError("Arquivo vazio ou excede o tamanho permitido.")
     if filename.lower().endswith(".pdf"):
         if not raw.startswith(b"%PDF-"):
@@ -150,10 +85,10 @@ def _upload(root,sid,data):
 def detail(root,sid):
     skill=_skill(root,sid)
     local=folder(root,sid)
-    editable=under(root.resolve(),local/".local.json").is_file() and not under(root.resolve(),local/".package.json").exists()
+    editable=under(root.resolve(),local/".local.json").is_file()
     return {"skill":asdict(skill),"editable":editable,"documents":_documents(root,sid),
             "index":knowledge.index_status(root,sid),"memory":memory.status(root,sid),
-            "examples":_examples(root,sid)}
+            "examples":dataset._examples(root,sid)}
 
 def dispatch(root,data):
     if not isinstance(data,dict):
@@ -163,19 +98,19 @@ def dispatch(root,data):
         skills=[{"id":s.id,"title":s.title,"description":s.description} for s in load_skills(root/"skills").values() if not s.permissions]
         models=[{"id":m.id,"name":m.name,"backend":m.backend} for m in load_models(root/"models").values()
                 if m.kind=="llm" and m.backend in ("demo","ollama") and not m.name.lower().endswith(("-cloud",":cloud"))]
-        return {"version":__version__,"skills":skills,"models":models,"network":"disabled"}
+        return {"version":__version__,"skills":skills,"models":models}
     if action=="trainer_hardware": return trainer.hardware(root)
     if action=="design":
         app=Orchestrator(root)
         title=_text(data.get("title"),160)
         description=_text(data.get("description"),4096)
         prompt=json.dumps({"objetivo":"Sugira somente o texto de instruções para SKILL.md; não execute nenhuma alteração.", "nome":title,"descricao":description},ensure_ascii=False)
-        return {"suggestion":app.ask(prompt,_text(data.get("model"),80),"studio")}
+        return {"suggestion":app.ask(prompt,_text(data.get("model"),80),"training")}
     if action=="create":
         keys=data.get("keywords",[])
         if not isinstance(keys,list) or len(keys)>30:
             raise ValueError("Informe até 30 palavras-chave.")
-        return package.create(root,_text(data.get("id"),80),_text(data.get("title"),160),
+        return skill_manager.create(root,_text(data.get("id"),80),_text(data.get("title"),160),
               _text(data.get("description"),4096),instructions=_text(data.get("instructions"),16000),
               keywords=[_text(k,100) for k in keys])
     sid=_text(data.get("skill"),80)
@@ -188,7 +123,7 @@ def dispatch(root,data):
     if action=="trainer_cancel": return trainer.manager(root).cancel(sid)
     if action=="instructions":
         local=folder(root,sid)
-        if not under(root.resolve(),local/".local.json").is_file() or under(root.resolve(),local/".package.json").exists():
+        if not under(root.resolve(),local/".local.json").is_file():
             raise PermissionError("Somente skills criadas localmente podem ser editadas pelo Studio.")
         value=_text(data.get("instructions"),16000)
         raw=value.encode("utf-8")
@@ -205,9 +140,9 @@ def dispatch(root,data):
     if action=="memory":
         if type(data.get("enabled")) is not bool: raise ValueError("Estado de memória inválido.")
         return memory.set_enabled(root,sid,data["enabled"])
-    if action=="example_add": _change_example(root,sid,data); return detail(root,sid)
-    if action=="example_remove": _change_example(root,sid,data,True); return detail(root,sid)
-    if action=="dataset_export": return _export_dataset(root,sid)
+    if action=="example_add": dataset._change_example(root,sid,data); return detail(root,sid)
+    if action=="example_remove": dataset._change_example(root,sid,data,True); return detail(root,sid)
+    if action=="dataset_export": return dataset._export_dataset(root,sid)
     if action=="test":
         app=Orchestrator(root)
         prompt=_text(data.get("prompt"),32768)
@@ -222,7 +157,7 @@ def dispatch(root,data):
 
 def make_server(root,port=0):
     root=root.resolve()
-    assets=under(root,root/"skills"/"studio")
+    assets=under(root,root/"skills"/"interface")
     token=secrets.token_urlsafe(32)
     lock=threading.Lock()
     class Handler(BaseHTTPRequestHandler):
