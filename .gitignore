@@ -23,6 +23,7 @@ skills/interface/*
 !skills/interface/SKILL.md
 !skills/interface/ocr.example.toml
 !skills/interface/server.py
+!skills/interface/profile.py
 !skills/interface/index.html
 !skills/interface/studio.css
 !skills/interface/studio.js

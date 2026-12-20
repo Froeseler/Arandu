@@ -23,18 +23,22 @@
   <div class="workflow"><h2>Da ideia à especialização</h2><div class="step-track"><div><b>01</b><strong>Definir</strong><small>Objetivo e instruções</small></div><div><b>02</b><strong>Fundamentar</strong><small>Acervo e índice RAG</small></div><div><b>03</b><strong>Curar</strong><small>Exemplos revisados</small></div><div><b>04</b><strong>Validar</strong><small>Teste local</small></div></div></div>
 </section>
 <section id="create-view" class="view" hidden>
- <div class="page-head"><p class="eyebrow">NOVO ESPECIALISTA</p><h1>Criar especialista por conhecimento</h1><p class="subtitle">Escolha o assunto e importe materiais. O especialista usará um modelo-base com as fontes recuperadas do seu acervo.</p></div>
+ <div class="page-head"><p class="eyebrow">NOVO ESPECIALISTA</p><h1>Criar especialista por conhecimento</h1><p class="subtitle">Importe materiais para que a IA local sugira o assunto e preencha os campos. Revise antes de criar a base de conhecimento.</p></div>
  <form id="create-form" class="panel form-panel">
   <h2>Conhecimento do especialista</h2>
   <label>Materiais (opcional)<input id="create-files" type="file" accept=".pdf,.txt,.md" multiple><small>PDFs até 2 GiB por arquivo, sem teto fixo de páginas. Texto UTF-8 até 2 MiB.</small></label>
   <label><input type="checkbox" name="ocr" checked> Usar OCR em páginas sem texto útil (Tesseract português e inglês)</label>
+  <div class="assist"><label>Modelo para análise dos documentos<select id="design-model"></select></label><button type="button" class="secondary" id="design-button">Analisar novamente</button></div>
+  <div id="design-result" class="profile-review" hidden>
+   <div class="section-head compact"><div><h3>Sugestão da IA — revise antes de aceitar</h3><p id="design-sample"></p></div></div>
+   <p id="design-state" class="subtitle"></p>
+   <div class="actions"><button type="button" id="reject-design" class="secondary">Rejeitar e preencher manualmente</button><button type="button" id="apply-design" class="primary">Aceitar informações</button></div>
+  </div>
   <div class="form-grid"><label>Nome da skill<input name="title" maxlength="160" required placeholder="Ex.: Primeiros socorros"></label><label>Identificador<input name="id" pattern="[a-z0-9][a-z0-9_\-]*" maxlength="80" required placeholder="primeiros-socorros"></label></div>
   <label>Descrição<textarea name="description" maxlength="4096" required rows="3" placeholder="Ex.: protocolos de atendimento pré-hospitalar"></textarea></label>
   <label>Palavras-chave <small>Separadas por vírgula</small><input name="keywords" placeholder="ressuscitação, emergência, atendimento"></label>
-  <div class="assist"><label>Modelo para sugestões<select id="design-model"></select></label><button type="button" class="secondary" id="design-button">Sugerir instruções com IA</button></div>
-  <div id="design-result" class="notice" hidden><div><strong>Sugestão para revisão</strong><pre id="design-text"></pre><button type="button" id="apply-design" class="secondary">Usar como instruções</button></div></div>
   <label>Instruções do especialista<textarea name="instructions" required maxlength="16000" rows="7">Responda com base no conhecimento autorizado desta skill. Cite evidências quando disponíveis. Indique incerteza quando faltarem informações e não invente dados.</textarea></label>
-  <div class="notice"><span>◉</span><div><strong>Privado por padrão</strong><p>A Super Skill será criada no computador, sem permissões de rede ou execução de código.</p></div></div>
+  <div class="notice"><span>◉</span><div><strong>Privado por padrão</strong><p>A análise usa amostras dos documentos no Ollama local. Os arquivos ficam em uma prévia privada até você confirmar a criação.</p></div></div>
   <div class="actions"><button type="button" id="cancel-create" class="secondary">Cancelar</button><button class="primary" type="submit">Criar especialista e indexar →</button></div>
  </form>
 </section>

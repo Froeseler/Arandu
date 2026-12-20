@@ -2,7 +2,7 @@
 
 Arandu local, Python inicialmente. Apenas duas Super Skills são distribuídas: interface e training. O catálogo lê exclusivamente skills/<id>/manifest.toml, sem recursão e com id igual ao nome da pasta. O core mantém os contratos reutilizáveis: catálogo, segurança, orquestração, runtime, roteamento, RAG, OCR, memória e armazenamento. Configuração global e modelos-base permanecem independentes.
 
-- skills/interface: server.py (servidor loopback e API local), HTML/CSS/JS, manifesto e instruções. Reutiliza o core e chama explicitamente o módulo training.
+- skills/interface: server.py (servidor loopback e API local), HTML/CSS/JS, manifesto e instruções; profile.py amostra documentos e solicita identificação estruturada ao Ollama local. Prévia em data/.preview-*, sem criar especialista até confirmação; vinculação dos arquivos ao novo acervo na criação, sem reenvio. Reutiliza o core e chama explicitamente o módulo training.
 - skills/training: dataset.py (exemplos SQLite e snapshots JSONL), trainer.py (supervisor, hardware e processo local), worker.py (PyTorch/PEFT opcional), requirements.txt, manifesto e instruções. Não importa dependências pesadas no servidor. Ambiente opcional em training/.venv, com fallback de compatibilidade para .trainer-venv.
 - Especialistas criados localmente: apenas manifesto, instruções e recursos privados; nunca têm código descoberto ou executado por catálogo. knowledge/, state/, dataset/, adapter/ são opcionais. Não há subcategorias.
 - Modelos: Qwen/Llama via Ollama loopback; Laya sem backend implementado; BGE-M3 para embeddings locais opcionais; demo para testes. Pesos-base e tokenizer ficam separados dos adapters.

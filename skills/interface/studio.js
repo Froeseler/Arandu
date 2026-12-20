@@ -2,6 +2,8 @@
 const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name="arandu-token"]').content;
 let catalog, current, selected, busy = false;
+let draft=null, draftComplete=false, pendingProfile=null;
+const profileFields=["title","id","description","keywords","instructions"];
 const glyph = id => id === "training" ? "◈" : id === "documents" ? "▤" : id === "interface" ? "✳" : "✦";
 const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
 function feedback(message,type="ok"){const node=$("feedback");node.textContent=message;node.className="feedback "+type;node.hidden=false;}
@@ -21,10 +23,10 @@ async function task(label,work){
  finally{busy=false;document.querySelectorAll("button,input,textarea,select").forEach(x=>x.disabled=false);}
 }
 function view(name,crumb){for(const id of ["home","create","detail","chat"])$(id+"-view").hidden=id!==name;$("crumb").textContent=crumb;document.querySelectorAll(".nav").forEach(n=>n.classList.toggle("active",name==="home"?n.id==="nav-home":name==="chat"?n.id==="nav-chat":name==="detail"&&n.dataset.sid===selected));}
-function showHome(){if(busy)return;selected=null;view("home","Visão geral");clearFeedback();}
-function showCreate(){if(busy)return;selected=null;view("create","Nova Super Skill");clearFeedback();$("create-form").reset();$("design-result").hidden=true;}
+function showHome(){if(busy)return;task("Encerrando prévia…",async()=>{await discardDraft();selected=null;view("home","Visão geral");clearFeedback();});}
+function showCreate(){if(busy)return;task("Abrindo formulário…",async()=>{await discardDraft();selected=null;view("create","Nova Super Skill");clearFeedback();$("create-form").reset();$("design-result").hidden=true;});}
 function renderCatalog(){
- const previousSkill=$("chat-skill").value, previousModel=$("chat-model").value;
+ const previousSkill=$("chat-skill").value, previousModel=$("chat-model").value, previousDesign=$("design-model").value;
  $("chat-skill").replaceChildren(new Option("Automático — consultar bases de conhecimento","auto"));
  for(const skill of catalog.skills.filter(x=>!x.manual_only))$("chat-skill").append(new Option(skill.title,skill.id));
  $("chat-model").replaceChildren(new Option("Automático (Ollama local)","auto"));
@@ -42,6 +44,7 @@ function renderCatalog(){
  for(const model of catalog.models)$("test-model").append(new Option(model.name+(model.backend==="demo"?" — demonstração":""),model.id));
  $("design-model").replaceChildren(new Option("Automático (Ollama local)","auto"));
  for(const model of catalog.models.filter(x=>x.backend==="ollama"))$("design-model").append(new Option(model.name,model.id));
+ if([...$("design-model").options].some(o=>o.value===previousDesign))$("design-model").value=previousDesign;
 }
 async function refreshCatalog(){catalog=await api("catalog");renderCatalog();}
 function tab(name){for(const button of document.querySelectorAll(".tab")){const active=button.dataset.tab===name;button.classList.toggle("active",active);button.setAttribute("aria-selected",String(active));}for(const x of document.querySelectorAll(".tab-panel"))x.hidden=x.id!=="tab-"+name;}
@@ -61,19 +64,74 @@ function renderDetail(data){
  for(const ex of examples){const row=el("div",undefined,"item"),body=el("div"),button=el("button","Remover","secondary");body.append(el("span",ex.split==="train"?"Treinamento":"Validação","tag"),el("strong",ex.question),el("p",ex.answer));button.onclick=()=>{if(confirm("Remover este exemplo do dataset ativo? Snapshots exportados não serão alterados."))task("Removendo exemplo…",async()=>{renderDetail(await api("example_remove",{skill:selected,id:ex.id}));feedback("Exemplo removido.");});};row.append(body,button);$("example-list").append(row);}
  $("instruction-text").textContent=skill.instructions;$("instruction-text").hidden=data.editable;$("edit-form").hidden=!data.editable;$("edit-form").elements.instructions.value=skill.instructions;$("memory-toggle").textContent=memory.enabled?"Desativar memória":"Ativar memória";
 }
-function openSkill(id){return task("Carregando especialista…",async()=>{const data=await api("detail",{skill:id});selected=id;renderDetail(data);view("detail",data.skill.title);tab("knowledge");$("test-result").hidden=true;$("export-result").textContent="";$("example-form").reset();$("test-form").reset();$("upload-form").reset();});}
+function openSkill(id){return task("Carregando especialista…",async()=>{await discardDraft();const data=await api("detail",{skill:id});selected=id;renderDetail(data);view("detail",data.skill.title);tab("knowledge");$("test-result").hidden=true;$("export-result").textContent="";$("example-form").reset();$("test-form").reset();$("upload-form").reset();});}
 for(const id of ["nav-create","hero-create","library-create"])$(id).onclick=showCreate;
 $("nav-home").onclick=showHome;$("cancel-create").onclick=showHome;
 for(const b of document.querySelectorAll(".tab"))b.onclick=()=>{if(!busy){tab(b.dataset.tab);if(b.dataset.tab==="training")refreshTrainer(true);}};
-$("create-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));const files=[...$("create-files").files];fields.ocr=fields.ocr==="on";fields.keywords=fields.keywords.split(",").map(x=>x.trim()).filter(Boolean);task("Criando especialista…",async()=>{await api("create",fields);await refreshCatalog();selected=fields.id;renderDetail(await api("detail",{skill:selected}));view("detail",fields.title);tab("knowledge");$("test-result").hidden=true;$("export-result").textContent="";try{for(const f of files)await uploadFile(selected,f);if(files.length)await indexAndContext(selected);feedback(files.length?"Especialista preparado e conectado ao chat.":"Especialista criado. Adicione materiais para preparar a base.");}finally{renderDetail(await api("detail",{skill:selected}));}});};
-$("design-button").onclick=()=>{const f=$("create-form").elements;const title=f.title.value,description=f.description.value;task("Gerando sugestão no modelo local…",async()=>{const out=await api("design",{title,description,model:$("design-model").value});$("design-text").textContent=out.suggestion;$("design-result").hidden=false;feedback("Sugestão gerada. Revise antes de usar.");});};
-$("apply-design").onclick=()=>{$("create-form").elements.instructions.value=$("design-text").textContent.slice(0,16000);$("design-result").hidden=true;};
+function clearProfile(restore=false){
+ if(restore&&pendingProfile){
+  const form=$("create-form").elements;
+  for(const key of profileFields)form[key].value=pendingProfile[key];
+ }
+ pendingProfile=null;$("design-result").hidden=true;
+}
+async function discardDraft(){
+ clearProfile(true);
+ if(draft){await api("draft_discard",{draft});draft=null;}
+ draftComplete=false;
+}
+async function prepareDraft(files){
+ if(draft&&draftComplete)return;
+ await discardDraft();
+ if(!files.length)return;
+ draft=(await api("draft_begin")).draft;
+ for(const f of files)await uploadFile(null,f,draft);
+ draftComplete=true;
+}
+async function analyzeFiles(files){
+ const form=$("create-form").elements, enabled=form.ocr.checked;
+ await prepareDraft(files);
+ if(!draft)return;
+ feedback("Identificando o assunto com o modelo local…","busy");
+ const result=await api("draft_analyze",{draft,model:$("design-model").value,ocr:enabled});
+ pendingProfile=Object.fromEntries(profileFields.map(k=>[k,form[k].value]));
+ for(const key of profileFields)form[key].value=key==="keywords"?result.suggestion.keywords.join(", "):result.suggestion[key];
+ $("design-sample").textContent=result.model+" · "+result.sampled.length+" de "+result.total_files+" arquivo(s) amostrado(s)";
+ $("design-state").textContent="Campos preenchidos abaixo. Revise e edite o que desejar. Aceitar não cria o especialista; a criação ainda depende da sua confirmação.";
+ $("design-result").hidden=false;
+ feedback("Sugestão preenchida. Revise e aceite ou rejeite.");
+}
+$("create-files").onchange=()=>{
+ const files=[...$("create-files").files];
+ task("Preparando análise dos documentos…",async()=>{await discardDraft();if(files.length)await analyzeFiles(files);});
+};
+$("design-button").onclick=()=>{
+ const files=[...$("create-files").files];
+ if(!files.length){feedback("Selecione documentos para analisar.","error");return;}
+ task("Analisando documentos…",async()=>{clearProfile(true);await analyzeFiles(files);});
+};
+$("apply-design").onclick=()=>{clearProfile();feedback("Informações aceitas. Você ainda pode editá-las antes de criar.");};
+$("reject-design").onclick=()=>{clearProfile(true);feedback("Sugestão rejeitada. Os documentos continuam disponíveis para criação manual.");};
+$("create-form").onsubmit=e=>{
+ e.preventDefault();
+ if(pendingProfile){feedback("Aceite ou rejeite a sugestão antes de criar.","error");return;}
+ const fields=Object.fromEntries(new FormData(e.target));const files=[...$("create-files").files];
+ fields.ocr=fields.ocr==="on";fields.keywords=fields.keywords.split(",").map(x=>x.trim()).filter(Boolean);
+ task("Criando especialista…",async()=>{
+  if(files.length){await prepareDraft(files);fields.draft=draft;}
+  await api("create",fields);draft=null;draftComplete=false;
+  await refreshCatalog();selected=fields.id;renderDetail(await api("detail",{skill:selected}));view("detail",fields.title);tab("knowledge");
+  $("test-result").hidden=true;$("export-result").textContent="";
+  try{if(files.length)await indexAndContext(selected);feedback(files.length?"Especialista preparado e conectado ao chat.":"Especialista criado. Adicione materiais para preparar a base.");}
+  finally{renderDetail(await api("detail",{skill:selected}));}
+ });
+};
 $("edit-form").onsubmit=e=>{e.preventDefault();const value=e.target.elements.instructions.value;task("Salvando instruções…",async()=>{renderDetail(await api("instructions",{skill:selected,instructions:value}));feedback("Instruções salvas.");});};
-async function uploadFile(sid,f){
+async function uploadFile(sid,f,preview=null){
  const limit=f.name.toLowerCase().endsWith(".pdf")?2*1024*1024*1024:2*1024*1024;
  if(!f.size||f.size>limit)throw new Error("Arquivo vazio ou excede a proteção de tamanho: "+f.name);
  feedback("Importando "+f.name+"…","busy");
- const response=await fetch("/upload",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-Arandu-Token":token,"X-Arandu-Skill":sid,"X-Arandu-Name":encodeURIComponent(f.name.normalize("NFC"))},body:f,cache:"no-store"});
+ const response=await fetch(preview?"/preview-upload":"/upload",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-Arandu-Token":token,...(preview?{"X-Arandu-Draft":preview}:{"X-Arandu-Skill":sid}),"X-Arandu-Name":encodeURIComponent(f.name.normalize("NFC"))},body:f,cache:"no-store"});
  const result=await response.json();if(!response.ok)throw new Error(result.error||"Importação não concluída.");
 }
 async function indexAndContext(sid){
@@ -87,7 +145,7 @@ $("reindex").onclick=()=>task("Indexando acervo…",async()=>{await indexAndCont
 $("ocr-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));task("Salvando configuração de OCR…",async()=>{renderDetail(await api("ocr_settings",{skill:selected,enabled:fields.enabled==="on",language:fields.language}));feedback("Configuração salva. Atualize o índice para aplicar.");});};
 $("export-context").onclick=()=>task("Gerando contexto…",async()=>{const result=await api("context_export",{skill:selected});$("context-result").textContent=result.path+" · "+result.passages+" fragmentos";feedback("Arquivo de contexto gerado localmente.");});
 let chatHistory=[];
-$("nav-chat").onclick=()=>{if(!busy){selected=null;view("chat","Chat com especialistas");clearFeedback();}};
+$("nav-chat").onclick=()=>{if(!busy)task("Abrindo chat…",async()=>{await discardDraft();selected=null;view("chat","Chat com especialistas");clearFeedback();});};
 $("chat-reset").onclick=()=>{chatHistory=[];$("chat-history").replaceChildren();};
 $("chat-skill").onchange=()=>{$("chat-reset").click();};
 $("chat-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));task("Consultando especialistas locais…",async()=>{
