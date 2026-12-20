@@ -1,9 +1,6 @@
 """Localização e migração conservadora de recursos pertencentes a uma skill."""
 from pathlib import Path
-import shutil
 import tempfile
-import sqlite3
-from contextlib import closing
 from .catalog import VALID_ID, _items
 
 def under(root, path):
@@ -29,163 +26,85 @@ def folder(root, skill):
         raise ValueError("Skill duplicada.")
     return under(root, found[0]) if found else None
 
-def _legacy_locations(root, skill, local):
-    # A movimentação dos arquivos rastreados não move os dados ignorados pelo Git.
-    if skill in ("documents","general") and local == root/"skills"/skill:
-        return [local,under(root,root/"skills"/"specialists"/skill)]
-    return [local]
 
-def _compact(root,local):
-    return under(root,local/".compact").exists()
+def _local(root,skill):
+    root=root.resolve()
+    if not isinstance(skill,str) or not VALID_ID.fullmatch(skill):
+        raise ValueError("Identificador inválido.")
+    return under(root,root/"skills"/skill)
 
-def _pick(root, candidates):
-    for candidate in candidates:
-        p=under(root,candidate)
-        if p.exists():
-            return p
-    return None
-
-def paths(root, skill):
-    root = root.resolve()
-    local = folder(root, skill)
-    old = under(root, root/"data"/"knowledge"/skill)
-    old_index = under(root, root/"data"/"index"/(skill+".sqlite3"))
-    if local is None:
-        return old,old_index
-    canonical=under(root,local/"knowledge")
-    state=under(root,local/"state"/"knowledge.sqlite3")
-    if _compact(root,local):
-        return canonical,state
-    locations=_legacy_locations(root,skill,local)
-    for location in locations:
-        source=under(root,location/"knowledge")
-        if source.exists():
-            legacy_index=under(root,location/"index"/"knowledge.sqlite3")
-            # Reutilizar o índice antigo somente na ausência de um índice novo.
-            return source,state if state.exists() or not legacy_index.exists() else legacy_index
-    if old.exists():
-        return old,old_index
-    return canonical,state
+def paths(root,skill):
+    local=_local(root,skill)
+    return under(root.resolve(),local/"knowledge"),under(root.resolve(),local/"state"/"knowledge.sqlite3")
 
 def memory_path(root,skill):
-    root=root.resolve()
     local=folder(root,skill)
-    if local is None:
-        return None
-    target=under(root,local/"state"/"memory.sqlite3")
-    if target.exists() or _compact(root,local):
-        return target
-    return _pick(root,[p/"memory"/"memory.sqlite3" for p in _legacy_locations(root,skill,local)]) or target
+    return under(root.resolve(),local/"state"/"memory.sqlite3") if local else None
 
 def ocr_path(root,skill):
     root=root.resolve()
-    local=folder(root,skill) if skill else None
-    if local:
-        target=under(root,local/"ocr.toml")
-        if target.exists():
-            return target
-        if not _compact(root,local):
-            legacy=_pick(root,[p/"config"/"ocr.toml" for p in _legacy_locations(root,skill,local)])
-            if legacy:
-                return legacy
+    if skill:
+        target=under(root,_local(root,skill)/"ocr.toml")
+        if target.exists(): return target
     return under(root,root/"config"/"ocr.toml")
 
-def resource_paths(root, skill):
-    root=root.resolve()
-    local = folder(root, skill)
-    if local is None:
-        raise ValueError("Skill sem manifesto local.")
-    current, index = paths(root, skill)
-    return {"skill":skill, "folder":str(local), "knowledge":str(current),
-            "index":str(index), "memory":str(memory_path(root,skill)),
-            "state":str(under(root,local/"state")),
-            "resources":str(under(root,local/"resources")),
-            "config":str(local), "ocr_config":str(ocr_path(root,skill)),
-            "legacy_active": current != local/"knowledge" or index.parent != local/"state"
-                or memory_path(root,skill).parent != local/"state"
-                or ocr_path(root,skill) not in (local/"ocr.toml",root/"config"/"ocr.toml")}
-
-def _copy_tree(source,target):
-    for p in source.rglob("*"):
-        if p.is_symlink() or not (p.is_file() or p.is_dir()):
-            raise ValueError("Migração não aceita links simbólicos ou arquivos especiais.")
-    with tempfile.TemporaryDirectory(prefix=".migration-",dir=target.parent) as temporary:
-        staged = Path(temporary)/target.name
-        shutil.copytree(source,staged)
-        if target.exists():
-            raise ValueError("Destino criado durante a migração.")
-        staged.rename(target)
-
-def compact(root,skill):
-    """Consolidar recursos sem excluir originais; índices serão recriados."""
-    root=root.resolve()
+def resource_paths(root,skill):
     local=folder(root,skill)
-    if local is None:
-        raise ValueError("Skill inexistente.")
-    if _compact(root,local):
-        return {"skill":skill,"already_compact":True,"legacy_preserved":True}
-    source,index=paths(root,skill)
-    old_memory=memory_path(root,skill)
-    ocr=ocr_path(root,skill)
-    target=under(root,local/"knowledge")
-    state=under(root,local/"state")
-    new_memory=under(root,state/"memory.sqlite3")
-    new_ocr=under(root,local/"ocr.toml")
-    copied=[]
-    if source!=target and source.exists() and not target.exists():
-        _copy_tree(source,target)
-        copied.append("knowledge")
-    state.mkdir(exist_ok=True)
-    if old_memory!=new_memory and old_memory.exists() and not new_memory.exists():
-        # Backup SQLite consistente, sem mover nem copiar diretamente um banco em uso.
-        with tempfile.TemporaryDirectory(prefix=".migration-",dir=state) as temp:
-            staged=Path(temp)/"memory.sqlite3"
-            try:
-                with closing(sqlite3.connect(old_memory.as_uri()+"?mode=ro",uri=True)) as original, closing(sqlite3.connect(staged)) as backup:
-                    original.backup(backup)
-            except sqlite3.Error as exc:
-                raise RuntimeError("Falha ao preservar a memória antiga.") from exc
-            if new_memory.exists():
-                raise ValueError("Memória de destino já existe.")
-            staged.rename(new_memory)
-        copied.append("memory")
-    # Manter padrão global compartilhado se não havia configuração privada.
-    if ocr!=new_ocr and ocr != root/"config"/"ocr.toml" and ocr.exists() and not new_ocr.exists():
-        with new_ocr.open("xb") as out:
-            out.write(ocr.read_bytes())
-        copied.append("ocr")
-    for location in _legacy_locations(root,skill,local)[1:]:
-        previous=under(root,location/"resources")
-        destination=under(root,local/"resources")
-        if previous.is_dir() and not destination.exists():
-            _copy_tree(previous,destination)
-            copied.append("resources")
-    if any(under(root,p/".disabled").exists() for p in _legacy_locations(root,skill,local)[1:]):
-        under(root,local/".disabled").touch(exist_ok=True)
-    under(root,local/".compact").touch(exist_ok=True)
-    return {"skill":skill,"copied":copied,"legacy_preserved":True,
-            "reindex_required":index.parent!=state,"folder":str(local)}
+    if local is None: raise ValueError("Super Skill inexistente.")
+    knowledge,index=paths(root,skill)
+    return {"skill":skill,"folder":str(local),"knowledge":str(knowledge),"index":str(index),
+            "memory":str(memory_path(root,skill)),"state":str(under(root.resolve(),local/"state")),
+            "resources":str(under(root.resolve(),local/"resources")),"ocr_config":str(ocr_path(root,skill))}
 
-def migrate(root, skill):
-    root = root.resolve()
-    local = folder(root, skill)
-    if local is None:
-        raise ValueError("Skill inexistente.")
-    source = under(root, root/"data"/"knowledge"/skill)
-    target = under(root, local/"knowledge")
-    if target.exists():
-        raise ValueError("Destino já existe; não será sobrescrito. Compare as pastas manualmente.")
-    if not source.is_dir():
-        raise ValueError("Acervo legado inexistente.")
-    for p in source.rglob("*"):
+def _tree_safe(path):
+    if path.is_symlink() or not path.is_dir(): raise ValueError("Diretório legado inválido.")
+    for p in path.rglob("*"):
         if p.is_symlink() or not (p.is_file() or p.is_dir()):
-            raise ValueError("Migração não aceita links simbólicos ou arquivos especiais.")
-    with tempfile.TemporaryDirectory(prefix=".migration-",dir=local) as temporary:
-        staged = Path(temporary)/"knowledge"
-        shutil.copytree(source,staged)
-        if target.exists():
-            raise ValueError("Destino criado durante a migração.")
-        staged.rename(target)
-    # Índices são derivados; não copiar nem apagar. Recriação sob demanda.
-    return {"skill":skill,"source":str(source),"destination":str(target),
-            "legacy_preserved":True,"reindex_required":True}
+            raise ValueError("Migração não aceita links ou arquivos especiais.")
+
+def migrate_layout(root,*,confirmed=False):
+    """Mover categorias históricas para uma estrutura plana; preservar bases antigas em arquivo."""
+    import tomllib
+    root=root.resolve()
+    if not confirmed: raise ValueError("Feche o Studio e confirme a migração com --yes após fazer backup.")
+    if (root/"data"/"trainer.lock").exists() or (root/"skills"/"training"/"state"/"trainer.lock").exists(): raise ValueError("Encerre o treinamento antes de migrar.")
+    base=under(root,root/"skills")
+    old_names={"documents","general","studio"}
+    move=[]
+    archive=[]
+    for group in ("installed","specialists"):
+        source=under(root,base/group)
+        if not source.exists(): continue
+        _tree_safe(source)
+        for child in sorted(source.iterdir()):
+            if not child.is_dir() or child.name.startswith("."): continue
+            if group=="specialists" and child.name in old_names: continue
+            manifest=child/"manifest.toml"
+            if not manifest.is_file(): continue
+            item=tomllib.loads(manifest.read_text(encoding="utf-8"))
+            sid=item.get("id")
+            if not isinstance(sid,str) or not VALID_ID.fullmatch(sid) or sid!=child.name or sid in ("auto","interface","training","installed","specialists"):
+                raise ValueError("Super Skill legada com ID inválido ou reservado: "+child.name)
+            target=under(root,base/sid)
+            if target.exists(): raise ValueError("Conflito de destino; nenhuma mudança iniciada: "+sid)
+            move.append((child,target))
+        archive.append(source)
+    # Dados de antigas skills internas nunca são mesclados automaticamente.
+    for name in sorted(old_names):
+        source=under(root,base/name)
+        if source.exists() and not (source/".local.json").is_file():
+            _tree_safe(source);archive.append(source)
+    destinations=[str(b).casefold() for _,b in move]
+    if len(set(destinations))!=len(destinations): raise ValueError("Conflito entre categorias legadas.")
+    if archive: under(root,root/"data"/"legacy_skills")
+    moved=[]
+    for source,target in move:
+        source.rename(target); moved.append(target.name)
+    backup=None
+    if archive:
+        dest=under(root,root/"data"/"legacy_skills")
+        dest.mkdir(parents=True,exist_ok=True)
+        backup=Path(tempfile.mkdtemp(prefix="layout-",dir=dest))
+        for source in archive:
+            source.rename(backup/source.name)
+    return {"moved":moved,"archive":str(backup) if backup else None,"legacy_data_preserved":True}

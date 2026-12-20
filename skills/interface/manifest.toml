@@ -1,0 +1,5 @@
+schema_version = 1
+id = "interface"
+title = "Interface"
+permissions = []
+description = "Interface base do Arandu: conversação geral, gestão local de Super Skills e análise de documentos com evidências."

@@ -16,7 +16,7 @@ def cosine(a, b):
 
 def semantic_skill(prompt: str, skills: dict[str, Skill], embed,
                    threshold: float, margin: float) -> tuple[Skill, str]:
-    general = skills["general"]
+    general = skills["interface"]
     # Incluir o general como concorrente real; não representar instruções privadas.
     candidates = sorted((s for s in skills.values() if not s.permissions and not s.manual_only and s.description),
                         key=lambda s: s.id)
@@ -29,8 +29,8 @@ def semantic_skill(prompt: str, skills: dict[str, Skill], embed,
     scores = sorted(((cosine(vectors[0], v), s.id, s)
                      for s, v in zip(candidates, vectors[1:])), key=lambda x: (-x[0], x[1]))
     top, _, skill = scores[0]
-    if skill.id == "general":
-        return general, "semantic_general"
+    if skill.id == "interface":
+        return general, "semantic_interface"
     if top < threshold:
         return general, "semantic_low_similarity"
     if top - scores[1][0] < margin:

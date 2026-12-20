@@ -1,3 +1,4 @@
+from fixtures_project import project
 import json
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -12,14 +13,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class RoutingTests(unittest.TestCase):
     def setUp(self):
+        self.root=project(self)
         self.ollama = Mock()
         self.demo = Mock()
         self.ollama.installed_models.return_value = {"qwen2.5:3b", "llama3.2:3b", "bge-m3"}
-        self.app = Orchestrator(ROOT, {"ollama": self.ollama, "demo": self.demo})
+        self.app = Orchestrator(self.root, {"ollama": self.ollama, "demo": self.demo})
 
     def test_auto_local_preference(self):
         plan = self.app.plan("Qual a SIGLA deste documento?")
-        self.assertEqual((plan.model_id, plan.skill_id, plan.p2p), ("qwen", "documents", "disabled"))
+        self.assertEqual((plan.model_id, plan.skill_id, plan.destination), ("qwen", "documents", "local"))
         self.ollama.generate.assert_not_called()
 
     def test_fallback_installed_llama(self):
@@ -40,13 +42,13 @@ class RoutingTests(unittest.TestCase):
         self.demo.generate.assert_not_called()
 
     def test_manual_override_and_no_probe(self):
-        plan = self.app.plan("Texto de exemplo", "demo", "general")
-        self.assertEqual((plan.model_id, plan.skill_id), ("demo", "general"))
+        plan = self.app.plan("Texto de exemplo", "demo", "interface")
+        self.assertEqual((plan.model_id, plan.skill_id), ("demo", "interface"))
         self.ollama.installed_models.assert_not_called()
 
     def test_word_boundary_and_accent(self):
         self.assertEqual(self.app.plan("Qual a RESOLUÇÃO?", "demo").skill_id, "documents")
-        self.assertEqual(self.app.plan("contexto", "demo").skill_id, "general")
+        self.assertEqual(self.app.plan("contexto", "demo").skill_id, "interface")
 
     def test_ambiguous(self):
         other = Skill("other", "Outro", "", (), ("texto",))

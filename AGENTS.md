@@ -1,11 +1,9 @@
 # Instruções de desenvolvimento
-- Arandu é local-first. Não envie dados/consultas pela rede externa sem autorização explícita.
-- O núcleo é independente das skills. Segurança obrigatória em core/security.py; skills de segurança apenas complementam a política.
-- Skills são declarativas nesta versão; não execute código baixado nem monte o socket Docker.
-- Não comite pesos, adapters privados, chaves, documentos, datasets ou logs.
-- Mantenha os pesos-base separados dos adapters. Valide compatibilidade de arquitetura, versão e tokenizer antes de carregar LoRA.
-- Preserve os contratos de manifesto e de backend. Alterações incompatíveis exigem versionamento.
-- Python primeiro; C++ somente após medição do gargalo. Treinamento pode permanecer em Python.
-- Antes de cada mudança, leia docs/ARCHITECTURE.md. Rode uv sync --locked e uv run --locked python -m unittest discover -s tests -v.
-- Crie branches por responsabilidade. Não afirme que funções futuras estão implementadas. Testes usam dados sintéticos.
-- Use uv como padrão para dependências; versione uv.lock junto com pyproject.toml e não edite o lock manualmente. Não crie um lock vazio.
+- Arandu é exclusivamente local. Não envie dados ou consultas a serviços externos sem autorização explícita.
+- Estrutura plana: skills/interface e skills/training são módulos internos confiáveis; novas Super Skills ficam diretamente em skills/<id> e são declarativas. Nunca execute código descoberto em recursos ou especialistas.
+- Política obrigatória em core/security.py. Mantenha os motores reutilizáveis no core e as funções específicas dentro da Super Skill responsável.
+- Não comite pesos, adapters privados, chaves, documentos, datasets, logs ou Super Skills pessoais. Não reintroduza compartilhamento, assinatura de pacotes, Docker ou gerador de estrutura.
+- Mantenha pesos-base separados de adapters; valide compatibilidade antes de carregar.
+- Python primeiro; C++ somente após medição. Preserve contratos de manifesto e backend; alterações incompatíveis exigem versionamento.
+- Leia docs/ARCHITECTURE.md antes de alterar. Crie branches por responsabilidade. Rode uv sync --locked e uv run --locked python -m unittest discover -s tests -v.
+- Utilize uv e versione uv.lock. Testes usam dados sintéticos. Não afirme funções futuras implementadas.

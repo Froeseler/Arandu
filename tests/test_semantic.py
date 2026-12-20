@@ -1,3 +1,4 @@
+from fixtures_project import project
 import json
 import unittest
 from pathlib import Path
@@ -11,11 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class SemanticTests(unittest.TestCase):
     def setUp(self):
+        self.root=project(self)
         self.backend = Mock()
         self.backend.installed_models.return_value = {"qwen2.5:3b", "bge-m3:latest"}
         # Ordem determinística: consulta, documents, general.
         self.backend.embed.return_value = [[1.,0.], [1.,0.], [0.,1.]]
-        self.app = Orchestrator(ROOT, {"ollama": self.backend, "demo": Mock()})
+        self.app = Orchestrator(self.root, {"ollama": self.backend, "demo": Mock()})
 
     def test_semantic_match(self):
         plan = self.app.plan("Decifre o significado dessas abreviações")
@@ -32,19 +34,19 @@ class SemanticTests(unittest.TestCase):
         self.backend.embed.assert_not_called()
 
     def test_manual_skill_and_demo(self):
-        self.app.plan("oi", skill_id="general")
+        self.app.plan("oi", skill_id="interface")
         self.app.plan("oi", model_id="demo")
         self.backend.embed.assert_not_called()
 
     def test_bge_missing(self):
         self.backend.installed_models.return_value = {"qwen2.5:3b"}
         plan = self.app.plan("oi")
-        self.assertEqual((plan.skill_id, plan.skill_reason), ("general", "semantic_unavailable"))
+        self.assertEqual((plan.skill_id, plan.skill_reason), ("interface", "semantic_unavailable"))
         self.backend.embed.assert_not_called()
 
     def test_semantic_off(self):
         self.app.semantic_enabled = False
-        self.assertEqual(self.app.plan("oi").skill_reason, "general_fallback")
+        self.assertEqual(self.app.plan("oi").skill_reason, "interface_fallback")
         self.backend.embed.assert_not_called()
 
     def test_low_similarity(self):
@@ -57,7 +59,7 @@ class SemanticTests(unittest.TestCase):
 
     def test_general_wins(self):
         self.backend.embed.return_value = [[0.,1.], [1.,0.], [0.,1.]]
-        self.assertEqual(self.app.plan("oi").skill_reason, "semantic_general")
+        self.assertEqual(self.app.plan("oi").skill_reason, "semantic_interface")
 
     def test_bad_vectors(self):
         for vectors in ([[1.,0.]], [[1.,0.],[0.],[1.,0.]],

@@ -1,3 +1,4 @@
+from fixtures_project import fixture
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,11 +15,11 @@ class TerminologyTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = fixture(Path(self.tmp.name))
         self.folder, _ = knowledge_paths(self.root, "documents")
         self.folder.mkdir(parents=True)
         self.ollama = Mock()
-        self.app = Orchestrator(ROOT, {"ollama": self.ollama, "demo": Mock()})
+        self.app = Orchestrator(self.root, {"ollama": self.ollama, "demo": Mock()})
 
     def text(self, name, text):
         (self.folder/name).write_text(text, encoding="utf-8")
@@ -94,7 +95,7 @@ class TerminologyTests(unittest.TestCase):
 
     def test_glossary_isolated(self):
         self.text("a.txt", "RCP significa reanimação cardiopulmonar.")
-        self.assertEqual(lookup_terms(self.root, "general", ["RCP"])["RCP"]["status"], "unknown")
+        self.assertEqual(lookup_terms(self.root, "interface", ["RCP"])["RCP"]["status"], "unknown")
 
     def test_removal_refresh(self):
         self.text("a.txt", "RCP significa reanimação cardiopulmonar.")

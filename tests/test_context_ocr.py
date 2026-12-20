@@ -1,3 +1,4 @@
+from fixtures_project import fixture
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,9 +16,9 @@ class ContextOCRTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = fixture(Path(tmp.name))
         self.backend = Mock()
-        self.app = Orchestrator(ROOT, {"ollama": self.backend, "demo": Mock()})
+        self.app = Orchestrator(self.root, {"ollama": self.backend, "demo": Mock()})
 
     def put(self, skill, name, content):
         folder, _ = knowledge_paths(self.root, skill)
@@ -31,7 +32,7 @@ class ContextOCRTests(unittest.TestCase):
 
     def test_context_selects_base_and_avoids_llm(self):
         self.put("documents", "medical.txt", "Emergência cardíaca primeiros socorros\nRCP significa reanimação cardiopulmonar.")
-        self.put("general", "admin.txt", "Gestão de pessoal e recursos humanos\nRCP significa relatório de controle de pessoal.")
+        self.put("interface", "admin.txt", "Gestão de pessoal e recursos humanos\nRCP significa relatório de controle de pessoal.")
         response = answer(self.app, "Qual o significado de RCP?", "qwen", "auto", self.root, context="primeiros socorros emergência cardíaca")
         self.assertEqual(response.routing["selected"], "documents")
         self.assertIn("reanimação", response.answer)
@@ -49,9 +50,9 @@ class ContextOCRTests(unittest.TestCase):
 
     def test_context_never_overrides_current_entity(self):
         self.put("documents", "medical.txt", "Emergência cardíaca primeiros socorros")
-        self.put("general", "admin.txt", "RCP significa relatório de controle de pessoal.")
+        self.put("interface", "admin.txt", "RCP significa relatório de controle de pessoal.")
         response = answer(self.app, "Qual o significado de RCP?", "qwen", "auto", self.root, context="emergência cardíaca primeiros socorros")
-        self.assertEqual(response.routing["selected"], "general")
+        self.assertEqual(response.routing["selected"], "interface")
 
     def test_ocr_only_blank_pages_and_refresh(self):
         self.put("documents", "mixed.pdf", pdf_fixture(["RCP texto", ""]))

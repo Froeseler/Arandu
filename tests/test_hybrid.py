@@ -1,3 +1,4 @@
+from fixtures_project import fixture
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,12 +16,12 @@ class HybridTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = fixture(Path(tmp.name))
         self.backend = Mock()
         self.backend.model_digest.return_value = "model-v1"
         self.backend.embed.side_effect = lambda model, texts, **kw: [
             [1.,0.] if ("ressuscitação" in t or t == "massagem cardíaca") else [0.,1.] for t in texts]
-        self.app = Orchestrator(ROOT, {"ollama": self.backend, "demo": Mock()})
+        self.app = Orchestrator(self.root, {"ollama": self.backend, "demo": Mock()})
 
     def put(self, skill, name, text):
         folder, _ = knowledge_paths(self.root, skill)
@@ -93,15 +94,15 @@ class HybridTests(unittest.TestCase):
 
     def test_semantic_base_fallback(self):
         self.put("documents","a.txt","ressuscitação")
-        self.put("general","b.txt","administração")
-        for skill in ("documents","general"):
+        self.put("interface","b.txt","administração")
+        for skill in ("documents","interface"):
             build(self.app,self.root,skill)
         result=answer(self.app,"massagem cardíaca","demo","auto",self.root,retrieval="hybrid")
         self.assertEqual(result.routing["selected"],"documents")
         self.assertEqual(result.routing["method"],"semantic_context")
 
     def test_semantic_tie_is_not_decided(self):
-        for skill in ("documents","general"):
+        for skill in ("documents","interface"):
             self.put(skill,"a.txt","ressuscitação")
             build(self.app,self.root,skill)
         result=answer(self.app,"massagem cardíaca","demo","auto",self.root,retrieval="hybrid")

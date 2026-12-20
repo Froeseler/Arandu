@@ -4,25 +4,12 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 import sys
-import getpass
-import warnings
 from core import __version__
 from core.orchestrator import Orchestrator
 from core.catalog import load_skills
 from core.knowledge import rebuild, retrieve, knowledge_paths, index_status, pdf_diagnostics, lookup_terms
 from core.rag import answer, sources_for
-from core import hybrid, memory, skill_storage, skill_package, identity
-
-def _password(confirm=False):
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error",getpass.GetPassWarning)
-            value=getpass.getpass("Senha da identidade: ")
-            if confirm and value!=getpass.getpass("Confirme a senha: "):
-                raise ValueError("As senhas não coincidem.")
-        return value.encode("utf-8")
-    except (getpass.GetPassWarning,EOFError) as exc:
-        raise RuntimeError("Use um terminal interativo seguro para informar a senha.") from exc
+from core import hybrid, memory, skill_storage, skill_manager
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="arandu", description="Arandu: inteligência local e modular")
@@ -43,40 +30,16 @@ def main(argv=None):
             command.add_argument("--explain", action="store_true", help="Exibir metadados do plano em stderr")
     skills = sub.add_parser("skill", help="Recursos locais da skill")
     skills_sub = skills.add_subparsers(dest="skill_command", required=True)
-    for action in ("resources","migrate","compact","enable","disable","uninstall","export","create"):
+    for action in ("resources","enable","disable","uninstall","create"):
         command = skills_sub.add_parser(action)
         command.add_argument("--skill", required=True)
         if action=="create":
             command.add_argument("--title",required=True)
             command.add_argument("--description",default="")
-        if action=="export":
-            command.add_argument("destination")
-            command.add_argument("--package-version", default="0.1.0")
-            command.add_argument("--include-knowledge", action="store_true")
-            command.add_argument("--sign",action="store_true",help="Assinar com a identidade local Ed25519")
         if action=="uninstall":
             command.add_argument("--yes",action="store_true")
     skills_sub.add_parser("list")
-    for action in ("inspect","install"):
-        command=skills_sub.add_parser(action)
-        command.add_argument("package")
-        command.add_argument("--sha256")
-        if action=="install":
-            command.add_argument("--trust",action="store_true")
-            command.add_argument("--require-signed",action="store_true")
-    ident=sub.add_parser("identity",help="Identidade digital e confiança local em assinantes")
-    ids=ident.add_subparsers(dest="identity_command",required=True)
-    ids.add_parser("init",help="Criar identidade Ed25519 com senha")
-    public=ids.add_parser("public",help="Exportar somente a chave pública")
-    public.add_argument("destination")
-    trust=ids.add_parser("trust",help="Confiar explicitamente em uma chave pública")
-    trust.add_argument("public_key")
-    trust.add_argument("--fingerprint",required=True)
-    trust.add_argument("--label",required=True)
-    revoke=ids.add_parser("revoke",help="Bloquear permanentemente a chave no registro local")
-    revoke.add_argument("fingerprint")
-    revoke.add_argument("--yes",action="store_true")
-    ids.add_parser("list",help="Listar chaves confiáveis e revogadas")
+    skills_sub.add_parser("migrate-layout",help="Migrar pastas antigas sem apagar dados").add_argument("--yes",action="store_true")
     mem = sub.add_parser("memory", help="Gerenciar memória persistente por skill")
     mem_sub = mem.add_subparsers(dest="memory_command", required=True)
     for action in ("status","enable","disable","add","list","update","remove","clear"):
@@ -94,7 +57,7 @@ def main(argv=None):
     rag_sub = rag.add_subparsers(dest="rag_command", required=True)
     for action in ("index", "status", "search", "ask", "glossary", "chat", "embed"):
         command = rag_sub.add_parser(action)
-        command.add_argument("--skill", default="auto" if action == "chat" else "documents")
+        command.add_argument("--skill", default="auto" if action == "chat" else "interface")
         if action in ("search", "ask"):
             command.add_argument("prompt", nargs="?")
             command.add_argument("--stdin", action="store_true")
@@ -114,48 +77,23 @@ def main(argv=None):
     try:
         root = Path(__file__).resolve().parent
         if args.command=="studio":
-            from core.studio import run
+            from skills.interface.server import run
             if not 0<=args.port<=65535: raise ValueError("Porta inválida.")
             return run(root,args.port,not args.no_browser)
-        if args.command=="identity":
-            action=args.identity_command
-            if action=="init":
-                result=identity.generate(root,_password(confirm=True))
-            elif action=="public":
-                result=identity.export_public(root,args.destination,_password())
-            elif action=="trust":
-                result=identity.trust(root,args.public_key,args.fingerprint,args.label)
-            elif action=="revoke":
-                if not args.yes:
-                    raise ValueError("Confirme revogação local com --yes.")
-                result=identity.revoke(root,args.fingerprint)
-            else:
-                result=identity.list_publishers(root)
-            print(json.dumps(result,ensure_ascii=False,indent=2))
+        if args.command=="skill" and args.skill_command=="migrate-layout":
+            print(json.dumps(skill_storage.migrate_layout(root,confirmed=args.yes),ensure_ascii=False,indent=2))
             return 0
-        if args.command=="skill" and args.skill_command not in ("resources","migrate","compact"):
+        if args.command=="skill" and args.skill_command!="resources":
             action=args.skill_command
             if action=="list":
-                result=skill_package.list_local(root)
-            elif action=="inspect":
-                result=skill_package.inspect(args.package,args.sha256,root=root)
-            elif action=="install":
-                result=skill_package.install(root,args.package,trusted=args.trust,expected=args.sha256,require_signed=args.require_signed)
+                result=skill_manager.list_local(root)
             elif action=="create":
-                result=skill_package.create(root,args.skill,args.title,args.description)
-            elif action=="export":
-                result=skill_package.export(root,args.skill,args.destination,args.package_version,args.include_knowledge,sign_password=_password() if args.sign else None)
+                result=skill_manager.create(root,args.skill,args.title,args.description)
             elif action=="uninstall":
-                result=skill_package.uninstall(root,args.skill,confirmed=args.yes)
+                result=skill_manager.uninstall(root,args.skill,confirmed=args.yes)
             else:
-                result=skill_package.set_active(root,args.skill,action=="enable")
+                result=skill_manager.set_active(root,args.skill,action=="enable")
             print(json.dumps(result,ensure_ascii=False,indent=2))
-            return 0
-        if args.command=="skill" and args.skill_command=="compact":
-            target=load_skills(root/"skills",include_disabled=True).get(args.skill)
-            if not target or target.permissions:
-                raise PermissionError("Skill não encontrada ou não autorizada.")
-            print(json.dumps(skill_storage.compact(root,args.skill),ensure_ascii=False,indent=2))
             return 0
         app = Orchestrator(root)
         if args.command == "catalog":
@@ -168,7 +106,7 @@ def main(argv=None):
             if not skill or skill.permissions:
                 raise PermissionError("Skill não encontrada ou não autorizada.")
             if args.command=="skill":
-                result=skill_storage.migrate(root,args.skill) if args.skill_command=="migrate" else skill_storage.resource_paths(root,args.skill)
+                result=skill_storage.resource_paths(root,args.skill)
             else:
                 action=args.memory_command
                 if action in ("enable","disable"):

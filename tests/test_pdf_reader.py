@@ -1,3 +1,4 @@
+from fixtures_project import fixture
 """PDF sintético mínimo, sem fixture privada nem dependência de gerador externo."""
 from pathlib import Path
 from importlib.util import find_spec
@@ -39,7 +40,7 @@ class PDFTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = fixture(Path(self.tmp.name))
         self.folder, self.index = knowledge_paths(self.root, "documents")
         self.folder.mkdir(parents=True)
 
@@ -65,7 +66,7 @@ class PDFTests(unittest.TestCase):
         (self.folder/"manual.pdf").write_bytes(pdf_fixture(["Primeira", "RCP significa exemplo"]))
         backend = Mock()
         backend.generate.return_value = "RCP significa exemplo. [F1]"
-        app = Orchestrator(ROOT, {"ollama": backend, "demo": Mock()})
+        app = Orchestrator(self.root, {"ollama": backend, "demo": Mock()})
         result = answer(app, "RCP", "qwen", "documents", self.root)
         self.assertEqual(result.sources[0]["page"], 2)
         self.assertIn('"page": 2', backend.generate.call_args.args[2])

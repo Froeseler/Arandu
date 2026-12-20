@@ -40,7 +40,7 @@ class Ollama:
                 names[name] = entry.get("digest", "")
             return names
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise RuntimeError("Não foi possível consultar os modelos do Ollama local. P2P desativado.") from exc
+            raise RuntimeError("Não foi possível consultar os modelos do Ollama local.") from exc
 
     def installed_models(self) -> set[str]:
         return set(self.local_catalog())

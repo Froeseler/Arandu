@@ -1,3 +1,4 @@
+from fixtures_project import fixture
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,8 +17,7 @@ class SkillMemoryTests(unittest.TestCase):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root=Path(tmp.name)
-        for name in ("models","skills","config"):
-            shutil.copytree(ROOT/name,self.root/name,ignore=shutil.ignore_patterns("memory","index","knowledge","resources","state",".migration-*"))
+        fixture(self.root)
         self.backend=Mock()
         self.backend.generate.return_value="Resposta [F1]"
         self.app=Orchestrator(self.root,{"ollama":self.backend,"demo":Mock()})
@@ -32,12 +32,12 @@ class SkillMemoryTests(unittest.TestCase):
         self.assertFalse(memory.status(self.root,"documents")["enabled"])
         self.assertFalse(memory.path_for(self.root,"documents").exists())
         memory.set_enabled(self.root,"documents",True)
-        memory.set_enabled(self.root,"general",True)
+        memory.set_enabled(self.root,"interface",True)
         a=memory.add(self.root,"documents","preferência de treinamento técnico","preference")
-        b=memory.add(self.root,"general","registro privado fictício","note")
+        b=memory.add(self.root,"interface","registro privado fictício","note")
         self.assertEqual(memory.recall(self.root,"documents","treinamento")[0]["id"],a["id"])
         self.assertNotIn("privado",str(memory.recall(self.root,"documents","privado")))
-        self.assertEqual(memory.entries(self.root,"general")[0]["id"],b["id"])
+        self.assertEqual(memory.entries(self.root,"interface")[0]["id"],b["id"])
         reopened=Orchestrator(self.root,{"ollama":self.backend})
         reopened.ask("treinamento","qwen","documents")
         self.assertIn("preferência de treinamento",self.backend.generate.call_args.args[2])
@@ -77,23 +77,6 @@ class SkillMemoryTests(unittest.TestCase):
         self.assertIn('"memoria"',self.backend.generate.call_args.args[2])
         self.assertTrue(all("outra coisa" not in src["text"] for src in result.sources))
 
-    def test_legacy_migration_preserves_source_and_rebuilds(self):
-        old=self.root/"data/knowledge/documents"
-        old.mkdir(parents=True,exist_ok=True)
-        (old/"a.txt").write_text("material anterior",encoding="utf8")
-        self.assertEqual(knowledge_paths(self.root,"documents")[0],old)
-        self.assertTrue(retrieve(self.root,"documents","material"))
-        result=skill_storage.migrate(self.root,"documents")
-        self.assertTrue(result["legacy_preserved"])
-        self.assertTrue((old/"a.txt").exists())
-        new=knowledge_paths(self.root,"documents")[0]
-        self.assertNotEqual(new,old)
-        self.assertTrue(retrieve(self.root,"documents","material"))
-        (old/"a.txt").write_text("alteração antiga",encoding="utf8")
-        self.assertFalse(retrieve(self.root,"documents","alteração"))
-        with self.assertRaises(ValueError):
-            skill_storage.migrate(self.root,"documents")
-
     def test_private_manifest_not_loaded(self):
         folder=knowledge_paths(self.root,"documents")[0]
         folder.mkdir(parents=True)
@@ -107,7 +90,7 @@ class SkillMemoryTests(unittest.TestCase):
         specific.parent.mkdir(exist_ok=True)
         specific.write_text('enabled = false\n')
         self.assertFalse(ocr.settings(self.root,"documents").enabled)
-        self.assertTrue(ocr.settings(self.root,"general").enabled)
+        self.assertTrue(ocr.settings(self.root,"interface").enabled)
 
     def test_symlink_blocked(self):
         local=self.root/"skills/documents"
@@ -124,52 +107,3 @@ class SkillMemoryTests(unittest.TestCase):
         b=memory.add(self.root,"documents","nota")
         self.assertEqual(a["id"],b["id"])
         self.assertFalse(b["created"])
-
-    def test_upgrade_from_old_builtin_path(self):
-        new=self.root/"skills/documents"
-        old=self.root/"skills/specialists/documents"
-        old.mkdir(parents=True,exist_ok=True)
-        memory.set_enabled(self.root,"documents",True)
-        memory.add(self.root,"documents","memória preservada")
-        (old/"memory").mkdir()
-        (new/"state/memory.sqlite3").rename(old/"memory/memory.sqlite3")
-        (old/"knowledge").mkdir()
-        (old/"knowledge/manual.txt").write_text("material legado",encoding="utf8")
-        (old/"knowledge/manifest.toml").write_text("invalid = true")
-        (old/"config").mkdir(exist_ok=True)
-        (old/"config/ocr.toml").write_text('enabled=false\nlanguage="eng"')
-        (old/"resources").mkdir()
-        (old/"resources/note.txt").write_text("privado")
-        (old/".disabled").touch()
-        self.assertNotIn("documents", load_skills(self.root/"skills"))
-        self.assertEqual(knowledge_paths(self.root,"documents")[0],old/"knowledge")
-        self.assertEqual(memory.entries(self.root,"documents")[0]["text"],"memória preservada")
-        self.assertEqual(ocr.settings(self.root,"documents").language,"eng")
-        result=skill_storage.compact(self.root,"documents")
-        self.assertEqual(set(result["copied"]),{"knowledge","memory","ocr","resources"})
-        self.assertNotIn("documents",load_skills(self.root/"skills"))
-        self.assertEqual(knowledge_paths(self.root,"documents")[0],new/"knowledge")
-        self.assertEqual(memory.path_for(self.root,"documents"),new/"state/memory.sqlite3")
-        self.assertEqual(memory.entries(self.root,"documents")[0]["text"],"memória preservada")
-        self.assertTrue((old/"memory/memory.sqlite3").exists())
-        self.assertTrue(retrieve(self.root,"documents","material"))
-        memory.clear(self.root,"documents")
-        self.assertEqual(memory.entries(self.root,"documents"),[])
-        self.assertTrue(skill_storage.compact(self.root,"documents")["already_compact"])
-        from core.skill_package import set_active
-        set_active(self.root,"documents",True)
-        self.assertIn("documents",load_skills(self.root/"skills"))
-
-    def test_compact_old_index_in_installed_skill(self):
-        folder=self.root/"skills/installed/local"
-        folder.mkdir(parents=True)
-        (folder/"manifest.toml").write_text('schema_version=1\nid="local"\ntitle="Local"\npermissions=[]')
-        (folder/"SKILL.md").write_text("Local")
-        (folder/"knowledge").mkdir()
-        (folder/"knowledge/a.txt").write_text("texto local")
-        (folder/"index").mkdir()
-        (folder/"index/knowledge.sqlite3").touch()
-        self.assertEqual(knowledge_paths(self.root,"local")[1],folder/"index/knowledge.sqlite3")
-        skill_storage.compact(self.root,"local")
-        self.assertEqual(knowledge_paths(self.root,"local")[1],folder/"state/knowledge.sqlite3")
-        self.assertTrue(retrieve(self.root,"local","texto"))

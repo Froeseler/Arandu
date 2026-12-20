@@ -1,3 +1,4 @@
+from fixtures_project import fixture
 import base64
 import http.client
 import json
@@ -8,7 +9,8 @@ import tempfile
 import threading
 import unittest
 
-from core import studio, skill_package
+from skills.interface import server as studio
+from core import skill_manager
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -17,8 +19,7 @@ class StudioTests(unittest.TestCase):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root=Path(tmp.name)
-        for name in ("skills","models","config"):
-            shutil.copytree(ROOT/name,self.root/name,ignore=shutil.ignore_patterns("knowledge","state","dataset","installed","resources","index","memory",".disabled"))
+        fixture(self.root)
         self.call("create",id="rescue",title="Rescue",description="Synthetic test",keywords=["rescue"],instructions="Synthetic instructions.")
     def call(self,action,**fields):
         return studio.dispatch(self.root,{"action":action,**fields})
@@ -29,8 +30,8 @@ class StudioTests(unittest.TestCase):
         from core.routing import choose_skill
         from core.catalog import load_skills
         skills=load_skills(self.root/"skills")
-        self.assertTrue(skills["studio"].manual_only)
-        self.assertNotEqual(choose_skill("criar skill",skills)[0].id,"studio")
+        self.assertTrue(skills["training"].manual_only)
+        self.assertNotEqual(choose_skill("criar skill",skills)[0].id,"training")
         self.assertEqual(info["skill"]["keywords"],("rescue",))
         self.call("instructions",skill="rescue",instructions="Revised synthetic instructions.")
         self.assertIn("Revised",self.call("detail",skill="rescue")["skill"]["instructions"])
@@ -67,17 +68,6 @@ class StudioTests(unittest.TestCase):
         self.call("example_remove",skill="rescue",id=ex["id"])
         self.assertEqual(len(self.call("detail",skill="rescue")["examples"]),1)
         self.assertTrue(Path(first["directory"]).exists())
-    def test_package_excludes_datasets_and_studio_assets(self):
-        import zipfile
-        self.call("example_add",skill="rescue",split="train",question="test",answer="answer")
-        archive=self.root/"r.arandu"
-        skill_package.export(self.root,"rescue",archive)
-        with zipfile.ZipFile(archive) as z:
-            self.assertFalse(any("training" in n or "dataset" in n for n in z.namelist()))
-        studiofile=self.root/"studio.arandu"
-        skill_package.export(self.root,"studio",studiofile)
-        with zipfile.ZipFile(studiofile) as z:
-            self.assertEqual(set(z.namelist()),{"manifest.toml","SKILL.md","package.json"})
     def test_http_security_and_api(self):
         server=studio.make_server(self.root)
         self.assertEqual(server.server_address[0],"127.0.0.1")
@@ -106,7 +96,7 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(request("POST","/api",body,{**h,"X-Arandu-Token":"bad"})[0],403)
             status,data,_=request("POST","/api",body,h)
             self.assertEqual(status,200)
-            self.assertEqual(json.loads(data)["network"],"disabled")
+            self.assertIn("skills",json.loads(data))
         finally:
             server.shutdown()
             server.server_close()

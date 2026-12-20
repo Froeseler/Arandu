@@ -26,18 +26,16 @@ class Skill:
 
 def _items(root: Path, *, skills=False):
     root = root.resolve()
-    # Dentro de uma skill, recursos são dados, não pontos de instalação.
-    manifests = []
-    for directory, folders, files in os.walk(root, followlinks=False):
-        folders[:] = sorted(f for f in folders if not f.startswith(".") and not (Path(directory)/f).is_symlink())
-        if skills and Path(directory)==root/"specialists":
-            # Após a compactação, não interpretar dados órfãos das duas skills internas como novas skills.
-            folders[:] = [f for f in folders if not (f in ("documents","general")
-                and (root/f/"manifest.toml").is_file()
-                and not (Path(directory)/f/"manifest.toml").exists())]
-        if "manifest.toml" in files:
-            manifests.append(Path(directory)/"manifest.toml")
-            if skills:
+    if skills:
+        manifests = [d/"manifest.toml" for d in root.iterdir()
+                     if d.is_dir() and not d.is_symlink() and not d.name.startswith(".")
+                     and d.name not in ("installed","specialists") and (d/"manifest.toml").is_file()] if root.is_dir() else []
+    else:
+        manifests = []
+        for directory, folders, files in os.walk(root, followlinks=False):
+            folders[:] = sorted(f for f in folders if not f.startswith(".") and not (Path(directory)/f).is_symlink() and f!="weights")
+            if "manifest.toml" in files:
+                manifests.append(Path(directory)/"manifest.toml")
                 folders.clear()
     for path in sorted(manifests):
         if path.is_symlink() or not path.resolve().is_relative_to(root):
@@ -49,6 +47,8 @@ def _items(root: Path, *, skills=False):
         identifier = item.get("id")
         if not isinstance(identifier, str) or not VALID_ID.fullmatch(identifier):
             raise ValueError("Identificador inválido")
+        if skills and identifier!=path.parent.name:
+            raise ValueError("O nome da pasta deve corresponder ao ID da Super Skill.")
         yield item, path.parent
 
 def _string(item, field):
@@ -70,9 +70,7 @@ def load_skills(root: Path, *, include_disabled=False):
     skills = {}
     disabled = set()
     for item, folder in _items(root, skills=True):
-        old_marker=root.resolve()/"specialists"/item["id"]/".disabled"
-        if (folder/".disabled").exists() or (item["id"] in ("documents","general")
-                and folder==root.resolve()/item["id"] and not (folder/".compact").exists() and old_marker.exists()):
+        if (folder/".disabled").exists():
             disabled.add(item["id"])
         permissions = item.get("permissions", [])
         if not isinstance(permissions, list) or not all(isinstance(p, str) for p in permissions):
@@ -84,7 +82,7 @@ def load_skills(root: Path, *, include_disabled=False):
         if not isinstance(description, str) or len(description) > 4096:
             raise ValueError("Descrição de skill inválida")
         manual_only=item.get("manual_only",False)
-        if type(manual_only) is not bool or (item["id"]=="general" and manual_only):
+        if type(manual_only) is not bool or (item["id"]=="interface" and manual_only):
             raise ValueError("Política de roteamento inválida")
         path = folder / "SKILL.md"
         if path.is_symlink() or not path.resolve().is_relative_to(folder.resolve()):
