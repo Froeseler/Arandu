@@ -1,6 +1,6 @@
 # Arandu
 
-**v0.0.17 — Super Skills**
+**v0.0.18 — Especialistas por conhecimento**
 
 Ambiente local de inteligência artificial modular, com interface visual, recuperação de conhecimento (RAG) e treinamento de especialistas LoRA/QLoRA. O Arandu organiza cada especialista como uma **Super Skill**: instruções, conhecimento, memória, treinamento e adapter próprios, com modelos-base separados e reutilizáveis.
 
@@ -24,7 +24,7 @@ Arandu/
 
 As duas Super Skills iniciais são:
 
-- **interface:** servidor HTTP local, HTML/CSS/JS, conversação e gestão visual das Super Skills.
+- **interface:** servidor HTTP local, HTML/CSS/JS, importação de materiais, geração de RAG e arquivos de contexto, chat com seleção de especialistas.
 - **training:** criação assistida, curadoria de exemplos, preparação de snapshots, supervisão e execução do treinamento PEFT, avaliação e relatórios.
 
 Novos especialistas são criados diretamente em `skills/<nome>/`. Não há categorias intermediárias. Exemplo:
@@ -60,7 +60,25 @@ uv run python main.py rag index --skill primeiros-socorros
 uv run python main.py rag ask "Qual o significado de RCP?" --skill primeiros-socorros --model qwen
 ```
 
-Importe documentos pela interface ou copie para knowledge/; o índice é reconstruído quando o conteúdo muda. OCR opcional usa Tesseract local (config/ocr.toml ou ocr.toml na Super Skill). Memória persistente opt-in, isolada por Super Skill. A interface é o fallback de roteamento; a Super Skill training é usada somente quando explicitamente selecionada. Dados e instruções locais não são enviados para serviços externos pelo Arandu.
+## Especialistas por conhecimento e PDFs grandes
+
+1. No Studio, clique em **Novo especialista**. Defina o assunto e selecione um ou vários PDFs, TXT ou Markdown.
+2. O Arandu importa por fluxo binário, calcula o hash SHA-256, extrai texto por página, identifica siglas e indexa fragmentos com referências físicas. O OCR é ativado por padrão para novos especialistas; páginas sem texto útil ou com imagem direta e pouco texto são candidatas.
+3. A importação pelo Studio prepara o índice SQLite FTS5 e o arquivo local `skills/<nome>/state/context.jsonl`. Cada registro JSONL traz texto, arquivo, página, linhas e método de extração. Esse arquivo é um snapshot de contexto, não um dataset supervisionado, e não é enviado inteiro ao LLM.
+4. Adicione mais documentos ao mesmo especialista ou crie especialistas diferentes.
+5. Abra **Chat com especialistas** e selecione Automático (padrão) ou um especialista específico. O chat compara evidências no acervo e contexto das perguntas anteriores; se a seleção for ambígua ou não houver evidência, não inventa resposta. Mostra o especialista e as referências. A consulta usa apenas os trechos relevantes, não o PDF completo.
+
+O novo limite de proteção é **2 GiB por PDF** (antes 32 MiB), 2 MiB por TXT/MD e até 2.000 documentos por especialista. Não há teto fixo cumulativo de páginas, páginas OCR, texto extraído, fragmentos ou tamanho total do acervo. Tamanho real depende do disco, RAM, complexidade e tempo. Mantemos proteções por página de 8 MiB de conteúdo/texto e 20 milhões de pixels para OCR, com redução adaptativa de resolução e timeout por página. A biblioteca PDF pode manter caches internos; não há isolamento rígido de memória nem garantia para PDF arbitrário. PDFs protegidos por senha ou corrompidos são rejeitados. A reconstrução publica o índice somente após sucesso e reaproveita extração/OCR de arquivos inalterados. Por segurança, os hashes são verificados a cada consulta; bibliotecas muito grandes podem ter latência. A indexação inicial longa precisa permanecer aberta; ainda não há retomada após interrupção.
+
+OCR usa Tesseract instalado localmente, com idiomas `por` e `eng` disponíveis no PATH (`tesseract --list-langs`). Para especialistas antigos, habilite OCR no painel Conhecimento; para novos, mantenha a caixa OCR marcada. Se o idioma faltar, a indexação informa a dependência necessária. Páginas mistas complexas, tabelas e OCR podem conter lacunas ou erros: confira a fonte. Os documentos originais permanecem preservados.
+
+A busca textual funciona sem embeddings. Para habilitar busca híbrida, instale BGE-M3 no Ollama local e execute `uv run python main.py rag embed --skill primeiros-socorros` após indexar. Os vetores são construídos em lotes, e a busca compara vetores por fluxo; não há teto de 20.000 fragmentos. Refaça o índice vetorial após alterações; se ausente ou desatualizado, usa busca textual. A opção híbrida utiliza o índice vetorial existente, não o cria automaticamente.
+
+```bash
+uv run python main.py rag chat --model qwen --skill auto
+```
+
+O comando `ask` sem RAG permanece disponível para consultas gerais; use o chat ou `rag ask --skill auto` para consultas fundamentadas. Memória persistente opt-in, isolada por especialista. A Super Skill training é usada somente quando explicitamente selecionada. RAG especializa pelo conhecimento em tempo de consulta; não modifica os pesos do modelo. Dados e instruções locais não são enviados para serviços externos pelo Arandu.
 
 ## Treinamento local
 

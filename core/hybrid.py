@@ -1,15 +1,13 @@
 """Busca híbrida local: índice vetorial separado, ligado ao snapshot textual."""
 from contextlib import closing
-import hashlib
 import heapq
-import json
 import math
 import os
 import sqlite3
 import struct
 import tempfile
 
-from .knowledge import Passage, _under, knowledge_paths, ensure_index, retrieve, MAX_CHUNKS
+from .knowledge import Passage, _under, knowledge_paths, ensure_index, retrieve
 from .contextual import terms, coverage
 
 BATCH = 16
@@ -17,7 +15,7 @@ MAX_DIM = 4096
 THRESHOLD = 0.50  # Heurística experimental, não probabilidade.
 MARGIN = 0.05
 RRF_K = 20
-VERSION = 1
+VERSION = 2
 
 def _allowed(app, skill):
     if skill not in app.skills or app.skills[skill].permissions:
@@ -31,15 +29,8 @@ def _snapshot(root, skill):
     ensure_index(root, skill)
     _, index = knowledge_paths(root, skill)
     with closing(sqlite3.connect(index.resolve().as_uri()+"?mode=ro", uri=True)) as db:
-        rows = db.execute("SELECT source, first_line, last_line, body, page, method FROM passages ORDER BY rowid").fetchall()
-        meta = db.execute("SELECT fingerprint FROM index_meta WHERE id=1").fetchone()[0]
-    if len(rows) > MAX_CHUNKS:
-        raise ValueError("Limite de fragmentos excedido.")
-    digest = hashlib.sha256(meta.encode())
-    for row in rows:
-        digest.update(json.dumps(row, ensure_ascii=False).encode("utf-8"))
-        digest.update(b"\n")
-    return [Passage(*row) for row in rows], digest.hexdigest()
+        fingerprint, count = db.execute("SELECT fingerprint,passages FROM index_meta WHERE id=1").fetchone()
+    return index, count, fingerprint
 
 def _engine(app):
     model = app.models.get(app.embedding_id)
@@ -69,8 +60,8 @@ def _embed(backend, model, texts, keep_alive="0s"):
 
 def build(app, root, skill):
     _allowed(app, skill)
-    passages, fingerprint = _snapshot(root, skill)
-    if not passages:
+    index, count, fingerprint = _snapshot(root, skill)
+    if not count:
         raise ValueError("Não há fragmentos para indexar.")
     backend, model, digest = _engine(app)
     path = _path(root, skill)
@@ -81,17 +72,20 @@ def build(app, root, skill):
         with closing(sqlite3.connect(temp)) as db, db:
             db.execute("CREATE TABLE meta(version INTEGER, fingerprint TEXT, model TEXT, digest TEXT, dim INTEGER, count INTEGER)")
             db.execute("CREATE TABLE vectors(position INTEGER PRIMARY KEY, vector BLOB NOT NULL)")
-            for start in range(0, len(passages), BATCH):
-                batch = passages[start:start+BATCH]
-                vectors = _embed(backend, model, [p.text for p in batch],
-                                 "2m" if start+BATCH < len(passages) else "0s")
-                for i, vector in enumerate(vectors, start):
-                    dim = dim or len(vector)
-                    if len(vector) != dim:
-                        raise ValueError("Dimensão inconsistente de embeddings.")
-                    db.execute("INSERT INTO vectors VALUES (?,?)", (i, struct.pack(f"<{dim}f", *vector)))
-            db.execute("INSERT INTO meta VALUES (?,?,?,?,?,?)", (VERSION, fingerprint, model, digest, dim, len(passages)))
-        if _snapshot(root, skill)[1] != fingerprint or _engine(app)[2] != digest:
+            with closing(sqlite3.connect(index.resolve().as_uri()+"?mode=ro",uri=True)) as source:
+                cursor=source.execute("SELECT rowid,body FROM passages ORDER BY rowid")
+                seen=0
+                while batch:=cursor.fetchmany(BATCH):
+                    vectors=_embed(backend,model,[row[1] for row in batch],"2m" if seen+len(batch)<count else "0s")
+                    for (rowid,_),vector in zip(batch,vectors):
+                        dim=dim or len(vector)
+                        if len(vector)!=dim or rowid!=seen+1:
+                            raise ValueError("Dimensão ou posição inconsistente de embeddings.")
+                        db.execute("INSERT INTO vectors VALUES (?,?)",(seen,struct.pack(f"<{dim}f",*vector)))
+                        seen+=1
+                if seen!=count: raise ValueError("Acervo mudou durante a indexação.")
+            db.execute("INSERT INTO meta VALUES (?,?,?,?,?,?)", (VERSION, fingerprint, model, digest, dim, count))
+        if _snapshot(root, skill)[2] != fingerprint or _engine(app)[2] != digest:
             raise RuntimeError("Acervo ou modelo mudou durante a indexação; execute rag embed novamente.")
         os.replace(temp, path)
     except sqlite3.Error as exc:
@@ -99,20 +93,20 @@ def build(app, root, skill):
     finally:
         from pathlib import Path
         Path(temp).unlink(missing_ok=True)
-    return {"skill_id": skill, "model": model, "vectors": len(passages), "dimensions": dim, "state": "current"}
+    return {"skill_id": skill, "model": model, "vectors": count, "dimensions": dim, "state": "current"}
 
 def _semantic(app, root, skill, prompt, context, limit):
     _allowed(app, skill)
-    passages, fingerprint = _snapshot(root, skill)
+    index, count, fingerprint = _snapshot(root, skill)
     path = _path(root, skill)
     if not path.is_file():
         return [], "missing_index"
     with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True)) as db:
         meta = db.execute("SELECT version, fingerprint, model, digest, dim, count FROM meta").fetchone()
-        if not meta or meta[0] != VERSION or meta[1] != fingerprint or meta[5] != len(passages):
+        if not meta or meta[0] != VERSION or meta[1] != fingerprint or meta[5] != count:
             return [], "stale_index"
         _, _, saved_model, saved_digest, dim, count = meta
-        if not 1 <= dim <= MAX_DIM or not 0 < count <= MAX_CHUNKS:
+        if not 1 <= dim <= MAX_DIM or not 0 < count:
             return [], "invalid_index"
         backend, model, digest = _engine(app)
         if (model, digest) != (saved_model, saved_digest):
@@ -142,7 +136,15 @@ def _semantic(app, root, skill, prompt, context, limit):
             return [], "invalid_index"
     if _engine(app)[2] != digest:
         return [], "stale_model"
-    return [(passages[-position], score) for score, position in sorted(top, reverse=True)], "current"
+    with closing(sqlite3.connect(index.resolve().as_uri()+"?mode=ro",uri=True)) as source:
+        if source.execute("SELECT fingerprint FROM index_meta WHERE id=1").fetchone()[0]!=fingerprint:
+            return [], "stale_index"
+        hits=[]
+        for score,position in sorted(top,reverse=True):
+            row=source.execute("SELECT source,first_line,last_line,body,page,method FROM passages WHERE rowid=?",(-position+1,)).fetchone()
+            if row is None: return [], "stale_index"
+            hits.append((Passage(*row),score))
+    return hits, "current"
 
 def semantic_hits(app, root, skill, prompt, context="", limit=6):
     _allowed(app, skill)

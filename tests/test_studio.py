@@ -97,6 +97,11 @@ class StudioTests(unittest.TestCase):
             status,data,_=request("POST","/api",body,h)
             self.assertEqual(status,200)
             self.assertIn("skills",json.loads(data))
+            binary={**h,"Content-Type":"application/octet-stream","X-Arandu-Skill":"rescue","X-Arandu-Name":"http.txt"}
+            self.assertEqual(request("POST","/upload",b"Documento de teste.",binary)[0],200)
+            self.assertEqual(request("POST","/upload",b"Documento de teste.",{**binary,"X-Arandu-Token":"bad"})[0],403)
+            self.assertEqual((self.root/"skills/rescue/knowledge/http.txt").read_bytes(),b"Documento de teste.")
+            self.assertEqual(request("POST","/api",json.dumps({"action":"index_progress"}),h)[0],200)
         finally:
             server.shutdown()
             server.server_close()

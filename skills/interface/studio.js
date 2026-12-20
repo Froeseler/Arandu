@@ -20,10 +20,18 @@ async function task(label,work){
  catch(error){feedback(error.message,"error");}
  finally{busy=false;document.querySelectorAll("button,input,textarea,select").forEach(x=>x.disabled=false);}
 }
-function view(name,crumb){for(const id of ["home","create","detail"])$(id+"-view").hidden=id!==name;$("crumb").textContent=crumb;document.querySelectorAll(".nav").forEach(n=>n.classList.toggle("active",name==="home"?n.id==="nav-home":name==="detail"&&n.dataset.sid===selected));}
+function view(name,crumb){for(const id of ["home","create","detail","chat"])$(id+"-view").hidden=id!==name;$("crumb").textContent=crumb;document.querySelectorAll(".nav").forEach(n=>n.classList.toggle("active",name==="home"?n.id==="nav-home":name==="chat"?n.id==="nav-chat":name==="detail"&&n.dataset.sid===selected));}
 function showHome(){if(busy)return;selected=null;view("home","Visão geral");clearFeedback();}
 function showCreate(){if(busy)return;selected=null;view("create","Nova Super Skill");clearFeedback();$("create-form").reset();$("design-result").hidden=true;}
 function renderCatalog(){
+ const previousSkill=$("chat-skill").value, previousModel=$("chat-model").value;
+ $("chat-skill").replaceChildren(new Option("Automático — consultar bases de conhecimento","auto"));
+ for(const skill of catalog.skills.filter(x=>!x.manual_only))$("chat-skill").append(new Option(skill.title,skill.id));
+ $("chat-model").replaceChildren(new Option("Automático (Ollama local)","auto"));
+ for(const model of catalog.models)$("chat-model").append(new Option(model.name,model.id));
+ if([...$("chat-skill").options].some(o=>o.value===previousSkill))$("chat-skill").value=previousSkill;
+ if([...$("chat-model").options].some(o=>o.value===previousModel))$("chat-model").value=previousModel;
+
  $("skill-count").textContent=catalog.skills.length;$("metric-skills").textContent=catalog.skills.length;$("metric-models").textContent=catalog.models.length;$("version").textContent="Arandu "+catalog.version;
  $("skill-list").replaceChildren();$("skill-cards").replaceChildren();
  for(const skill of catalog.skills){
@@ -43,6 +51,10 @@ function renderDetail(data){
  $("index-state").textContent=({current:"Atualizado",missing:"Não criado",outdated:"Desatualizado",needs_rebuild:"Recriar"})[index.index_state]||index.index_state;
  $("index-info").textContent=index.passages===null?"Recuperação lexical":index.passages+" fragmentos indexados";
  $("example-count").textContent=examples.length;const train=examples.filter(x=>x.split==="train").length;$("example-split").textContent=train+" treino / "+(examples.length-train)+" validação";
+ const pdfs=index.pdf_summary||[];
+ $("pdf-info").textContent=pdfs.length?pdfs.reduce((n,p)=>n+p.pages,0)+" páginas PDF · "+pdfs.reduce((n,p)=>n+(p.ocr_pages||[]).length,0)+" lidas por OCR · "+pdfs.reduce((n,p)=>n+p.pages_without_text.length,0)+" sem texto":"";
+ $("ocr-form").elements.enabled.checked=data.ocr.enabled; $("ocr-form").elements.language.value=data.ocr.language;
+ $("ocr-info").textContent=data.ocr.enabled?"OCR ativo: "+data.ocr.language:"OCR desativado (configuração da skill)";
  $("document-list").replaceChildren();if(!documents.length)$("document-list").append(el("p","Nenhum documento adicionado.","empty"));
  for(const d of documents){const row=el("div",undefined,"item"),body=el("div");body.append(el("strong",d.name),el("p",(d.bytes/1024).toFixed(1)+" KiB"));row.append(body);$("document-list").append(row);}
  $("example-list").replaceChildren();if(!examples.length)$("example-list").append(el("p","Nenhum exemplo revisado.","empty"));
@@ -53,13 +65,41 @@ function openSkill(id){return task("Carregando especialista…",async()=>{const 
 for(const id of ["nav-create","hero-create","library-create"])$(id).onclick=showCreate;
 $("nav-home").onclick=showHome;$("cancel-create").onclick=showHome;
 for(const b of document.querySelectorAll(".tab"))b.onclick=()=>{if(!busy){tab(b.dataset.tab);if(b.dataset.tab==="training")refreshTrainer(true);}};
-$("create-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));fields.keywords=fields.keywords.split(",").map(x=>x.trim()).filter(Boolean);task("Criando skill…",async()=>{await api("create",fields);await refreshCatalog();const data=await api("detail",{skill:fields.id});selected=fields.id;renderDetail(data);view("detail",data.skill.title);tab("knowledge");$("test-result").hidden=true;$("export-result").textContent="";feedback("Super Skill criada com sucesso.");});};
+$("create-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));const files=[...$("create-files").files];fields.ocr=fields.ocr==="on";fields.keywords=fields.keywords.split(",").map(x=>x.trim()).filter(Boolean);task("Criando especialista…",async()=>{await api("create",fields);await refreshCatalog();selected=fields.id;renderDetail(await api("detail",{skill:selected}));view("detail",fields.title);tab("knowledge");$("test-result").hidden=true;$("export-result").textContent="";try{for(const f of files)await uploadFile(selected,f);if(files.length)await indexAndContext(selected);feedback(files.length?"Especialista preparado e conectado ao chat.":"Especialista criado. Adicione materiais para preparar a base.");}finally{renderDetail(await api("detail",{skill:selected}));}});};
 $("design-button").onclick=()=>{const f=$("create-form").elements;const title=f.title.value,description=f.description.value;task("Gerando sugestão no modelo local…",async()=>{const out=await api("design",{title,description,model:$("design-model").value});$("design-text").textContent=out.suggestion;$("design-result").hidden=false;feedback("Sugestão gerada. Revise antes de usar.");});};
 $("apply-design").onclick=()=>{$("create-form").elements.instructions.value=$("design-text").textContent.slice(0,16000);$("design-result").hidden=true;};
 $("edit-form").onsubmit=e=>{e.preventDefault();const value=e.target.elements.instructions.value;task("Salvando instruções…",async()=>{renderDetail(await api("instructions",{skill:selected,instructions:value}));feedback("Instruções salvas.");});};
-function toBase64(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(",")[1]);reader.onerror=()=>reject(new Error("Não foi possível ler o arquivo."));reader.readAsDataURL(file);});}
-$("upload-form").onsubmit=e=>{e.preventDefault();const f=$("upload-file").files[0];if(!f)return;task("Importando documento local…",async()=>{const limit=f.name.toLowerCase().endsWith(".pdf")?32*1024*1024:2*1024*1024;if(f.size>limit)throw new Error("Arquivo excede o limite.");await api("upload",{skill:selected,name:f.name,content:await toBase64(f)});e.target.reset();renderDetail(await api("detail",{skill:selected}));feedback("Documento importado. Atualize o índice para preparar a busca.");});};
-$("reindex").onclick=()=>task("Indexando acervo. PDFs e OCR podem levar tempo…",async()=>{await api("index",{skill:selected});renderDetail(await api("detail",{skill:selected}));feedback("Índice atualizado.");});
+async function uploadFile(sid,f){
+ const limit=f.name.toLowerCase().endsWith(".pdf")?2*1024*1024*1024:2*1024*1024;
+ if(!f.size||f.size>limit)throw new Error("Arquivo vazio ou excede a proteção de tamanho: "+f.name);
+ feedback("Importando "+f.name+"…","busy");
+ const response=await fetch("/upload",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-Arandu-Token":token,"X-Arandu-Skill":sid,"X-Arandu-Name":encodeURIComponent(f.name.normalize("NFC"))},body:f,cache:"no-store"});
+ const result=await response.json();if(!response.ok)throw new Error(result.error||"Importação não concluída.");
+}
+async function indexAndContext(sid){
+ feedback("Preparando índice RAG e OCR…","busy");
+ const timer=setInterval(async()=>{try{const p=await api("index_progress");if(p.skill===sid)feedback("Indexando "+p.file+" ("+p.file_number+"/"+p.files+")"+(p.page?" · página "+p.page:""),"busy");}catch{}},1500);
+ try{await api("index",{skill:sid});const result=await api("context_export",{skill:sid});$("context-result").textContent=result.path+" · "+result.passages+" fragmentos";}
+ finally{clearInterval(timer);}
+}
+$("upload-form").onsubmit=e=>{e.preventDefault();const files=[...$("upload-file").files];if(!files.length)return;task("Importando documentos…",async()=>{try{for(const f of files)await uploadFile(selected,f);e.target.reset();await indexAndContext(selected);feedback("Conhecimento atualizado e conectado ao chat.");}finally{renderDetail(await api("detail",{skill:selected}));}});};
+$("reindex").onclick=()=>task("Indexando acervo…",async()=>{await indexAndContext(selected);renderDetail(await api("detail",{skill:selected}));feedback("Índice e arquivo de contexto atualizados.");});
+$("ocr-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));task("Salvando configuração de OCR…",async()=>{renderDetail(await api("ocr_settings",{skill:selected,enabled:fields.enabled==="on",language:fields.language}));feedback("Configuração salva. Atualize o índice para aplicar.");});};
+$("export-context").onclick=()=>task("Gerando contexto…",async()=>{const result=await api("context_export",{skill:selected});$("context-result").textContent=result.path+" · "+result.passages+" fragmentos";feedback("Arquivo de contexto gerado localmente.");});
+let chatHistory=[];
+$("nav-chat").onclick=()=>{if(!busy){selected=null;view("chat","Chat com especialistas");clearFeedback();}};
+$("chat-reset").onclick=()=>{chatHistory=[];$("chat-history").replaceChildren();};
+$("chat-skill").onchange=()=>{$("chat-reset").click();};
+$("chat-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));task("Consultando especialistas locais…",async()=>{
+ const context=chatHistory.join("\n").slice(-8192);
+ const result=await api("chat",{...fields,context});
+ const turn=el("div",undefined,"chat-turn");
+ turn.append(el("strong","Você"),el("p",fields.prompt));
+ const sid=result.routing?.selected||(fields.skill!=="auto"?fields.skill:null);
+ turn.append(el("strong",sid?"Especialista: "+(catalog.skills.find(x=>x.id===sid)?.title||sid):"Arandu · sem especialista selecionado"),el("pre",result.answer));
+ for(const source of result.sources||[])turn.append(el("p",source.id+" · "+source.source+(source.page?" · página "+source.page:"")+(source.method==="ocr"?" · OCR":""),"chat-source"));
+ $("chat-history").append(turn);chatHistory=(chatHistory.concat(fields.prompt.slice(-2048))).slice(-4);e.target.elements.prompt.value="";feedback("Consulta concluída.");
+ });};
 $("example-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));task("Salvando exemplo…",async()=>{renderDetail(await api("example_add",{skill:selected,...fields}));e.target.reset();feedback("Exemplo salvo localmente.");});};
 $("export-dataset").onclick=()=>task("Exportando snapshot…",async()=>{const result=await api("dataset_export",{skill:selected});$("export-result").textContent="Arquivos gerados em: "+result.directory;feedback("Dataset exportado. Nenhum treinamento executado.");});
 $("memory-toggle").onclick=()=>task("Alterando memória…",async()=>{await api("memory",{skill:selected,enabled:!current.memory.enabled});renderDetail(await api("detail",{skill:selected}));feedback("Preferência de memória atualizada.");});

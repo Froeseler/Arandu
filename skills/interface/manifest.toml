@@ -2,4 +2,4 @@ schema_version = 1
 id = "interface"
 title = "Interface"
 permissions = []
-description = "Interface base do Arandu: conversação geral, gestão local de Super Skills e análise de documentos com evidências."
+description = "Interface base do Arandu: importação de conhecimento, criação de bases RAG e chat com especialistas fundamentado em documentos."

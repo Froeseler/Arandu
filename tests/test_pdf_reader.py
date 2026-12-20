@@ -88,9 +88,9 @@ class PDFTests(unittest.TestCase):
         pages = list(extract_pdf(pdf_fixture([""]*300 + ["RCP"])))
         self.assertEqual(pages[-1], (301, "RCP"))
 
-    def test_page_limit(self):
-        with patch("core.pdf_reader.MAX_PDF_PAGES", 1), self.assertRaises(ValueError):
-            list(extract_pdf(pdf_fixture(["a","b"])))
+    def test_more_than_2000_pages(self):
+        pages = list(extract_pdf(pdf_fixture([""]*2000 + ["RCP"])))
+        self.assertEqual(pages[-1], (2001, "RCP"))
 
     def test_corrupt_pdf_keeps_old_index(self):
         (self.folder/"manual.txt").write_text("RCP")
