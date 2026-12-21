@@ -64,14 +64,6 @@ def extract_definitions(text: str):
         if len(line) > 8192:
             continue
         seen = set()
-        # Docling/Markdown: tabela simples sigla | significado, sem inferir entre colunas extras.
-        stripped = line.strip()
-        if stripped.startswith("|") and stripped.endswith("|") and "\\|" not in stripped:
-            cells = [cell.strip() for cell in stripped[1:-1].split("|")]
-            if len(cells)==2 and re.fullmatch(ACRONYM,cells[0]) and 1<len(cells[1])<=200 and _matches(cells[0],cells[1]):
-                key=(cells[0],normalize(cells[1]))
-                seen.add(key)
-                yield Definition(cells[0],cells[1],line.strip(),number,number)
         for regex, check in ((EXPLICIT, False), (LABEL, True)):
             for m in regex.finditer(line):
                 acronym, expansion = m[1], m[2].strip()

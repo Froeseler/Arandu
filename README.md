@@ -1,6 +1,6 @@
 # Arandu
 
-**v0.0.22 — Pré-processamento e sugestões documentais**
+**v0.0.23 — Especialista documental: texto e respostas naturais**
 
 Ambiente local de inteligência artificial modular, com interface visual, recuperação de conhecimento (RAG) e treinamento de especialistas LoRA/QLoRA. O Arandu organiza cada especialista como uma **Super Skill**: instruções, conhecimento, memória, treinamento e adapter próprios, com modelos-base separados e reutilizáveis.
 
@@ -26,7 +26,7 @@ Arandu/
 As três Super Skills internas são:
 
 - **interface:** servidor HTTP local, HTML/CSS/JS, importação de materiais, geração de RAG e arquivos de contexto, chat com seleção de especialistas.
-- **preprocessing:** extração estrutural opcional, fragmentação conservadora e preparação de conhecimento com referências.
+- **preprocessing:** extração textual opcional, fragmentação conservadora e preparação de conhecimento com referências.
 - **training:** criação assistida, curadoria de exemplos, preparação de snapshots, supervisão e execução do treinamento PEFT, avaliação e relatórios.
 
 Novos especialistas são criados diretamente em `skills/<nome>/`. Não há categorias intermediárias. Exemplo:
@@ -68,7 +68,7 @@ uv run python main.py rag ask "Qual o significado de RCP?" --skill primeiros-soc
 2. O Arandu importa por fluxo binário, calcula o hash SHA-256, extrai texto por página, identifica siglas e indexa fragmentos com referências físicas. O OCR é ativado por padrão para novos especialistas; páginas sem texto útil ou com imagem direta e pouco texto são candidatas.
 3. A importação pelo Studio prepara o índice SQLite FTS5 e o arquivo local `skills/<nome>/state/context.jsonl`. Cada registro JSONL traz texto, arquivo, página, linhas e método de extração. Esse arquivo é um snapshot de contexto, não um dataset supervisionado, e não é enviado inteiro ao LLM.
 4. Adicione mais documentos ao mesmo especialista ou crie especialistas diferentes.
-5. Abra **Chat com especialistas** e selecione Automático (padrão) ou um especialista específico. O chat compara evidências no acervo e contexto das perguntas anteriores; se a seleção for ambígua ou não houver evidência, não inventa resposta. Mostra o especialista e as referências. A consulta usa apenas os trechos relevantes, não o PDF completo. O buscador prioriza cobertura dos termos e tenta corrigir erros simples de digitação usando o vocabulário local, sem alterar a pergunta nem corrigir siglas. O padrão é RAG extrativo: o Ollama recebe um esquema JSON restrito aos IDs de fragmentos permitidos, com até duas tentativas. O código não publica prosa redigida pelo modelo; reproduz os fragmentos integrais do índice escolhidos pelo modelo e monta um glossário de definições explicitamente registradas no acervo (até oito siglas, priorizando a pergunta). Siglas pedidas não definidas são declaradas desconhecidas; conflitos não são resolvidos por adivinhação. A fidelidade é ao texto extraído, não garantia de pertinência, exatidão do OCR ou validade do protocolo. Confira a página inteira, condições e documento original antes de aplicar procedimentos. Se a seleção falhar, o chat mostra os trechos recuperados para conferência. O modo de laboratório somente instruções e o comando ask sem RAG não têm essa proteção.
+5. No especialista, clique em **Conversar com este especialista** e pergunte sobre o acervo, por exemplo: “O que o documento diz sobre o assunto?”. O chat usa RAG com trechos relevantes, não precisa de LoRA/QLoRA nem envia o PDF inteiro ao modelo. A resposta natural proposta pelo Ollama traz IDs de fontes permitidos, passa por checagens locais (números novos e expansões de siglas detectáveis) e uma segunda chamada do mesmo modelo para revisão de fidelidade e relevância. Só a síntese aprovada é publicada, com referências; se não for confirmada, o chat exibe os trechos, sem publicar o rascunho. Essa revisão é falível: não garante ausência de alucinações, especialmente em protocolos, condições e exceções. Confira o conteúdo e a página original. Siglas pedidas diretamente continuam sendo consultadas no glossário determinístico, sem inferir expansões ausentes ou conflitantes. Pedidos gerais como “Resuma o documento”, com especialista selecionado, usam uma amostra distribuída do acervo, não uma leitura integral. Também é possível selecionar Automático no chat, que compara evidências e contexto entre especialistas. O modo de laboratório somente instruções e ask sem RAG não têm essa proteção.
 
 O novo limite de proteção é **2 GiB por PDF** (antes 32 MiB), 2 MiB por TXT/MD e até 2.000 documentos por especialista. Não há teto fixo cumulativo de páginas, páginas OCR, texto extraído, fragmentos ou tamanho total do acervo. Tamanho real depende do disco, RAM, complexidade e tempo. Mantemos proteções por página de 8 MiB de conteúdo/texto e 20 milhões de pixels para OCR, com redução adaptativa de resolução e timeout por página. A biblioteca PDF pode manter caches internos; não há isolamento rígido de memória nem garantia para PDF arbitrário. PDFs protegidos por senha ou corrompidos são rejeitados. A reconstrução publica o índice somente após sucesso e reaproveita extração/OCR de arquivos inalterados. Por segurança, os hashes são verificados a cada consulta; bibliotecas muito grandes podem ter latência. A indexação inicial longa precisa permanecer aberta; ainda não há retomada após interrupção.
 
@@ -84,9 +84,9 @@ O comando `ask` sem RAG permanece disponível para consultas gerais; use o chat 
 
 ## Super Skill de pré-processamento
 
-No especialista, abra **Conhecimento → Motor de pré-processamento**. O modo **Leve** é o padrão e não exige novas dependências. A fragmentação mantém página e linhas extraídas, evita unir títulos Markdown distintos e prefere finais de frases quando divide linhas extensas. A extração de siglas também reconhece tabelas Markdown simples de duas colunas quando o significado é compatível com a sigla. Não é fragmentação por embeddings ou por tokens.
+O objetivo desta fase é conversar naturalmente sobre o texto de um documento. No especialista, abra **Conhecimento → Motor de pré-processamento**. O modo **Leve** é o padrão (pypdf e OCR seletivo via Tesseract), sem novas dependências. A fragmentação mantém as linhas extraídas e páginas, preserva títulos explícitos e prefere finais de frases para dividir linhas extensas.
 
-O modo **Estruturado — Docling** é opcional, utiliza CPU em subprocessos por lotes de até 16 páginas (timeout de 15 minutos por lote), analisa a organização visual e tabelas de PDFs com texto. O OCR seletivo existente continua sendo usado para páginas sem texto útil e páginas mistas candidatas; não é OCR estrutural de tabelas digitalizadas. Quando o resultado estruturado é vazio, mantém o texto nativo; falhas do worker não publicam um índice parcial. A indicação Docling nas fontes sinaliza Markdown extraído, não transcrição perfeita. Confira o PDF original. A indexação pode ser mais lenta que o modo leve, pois os modelos são carregados por lote.
+O modo **Texto — Docling** permanece opcional e extrai somente itens textuais com página inequívoca, em lotes de até 16 páginas na CPU. Não reconstrói tabelas, não interpreta figuras, não gera imagens nem exporta Markdown estruturado. Se não houver texto ou a proveniência for ambígua, usa o texto nativo da página; o OCR seletivo existente continua lendo páginas digitalizadas quando necessário. Palavras presentes em tabelas ou figuras podem aparecer na extração/OCR bruto, sem interpretação de linhas, colunas ou relações visuais. Falhas do worker não publicam um índice parcial. Confira o documento original. Tabelas e figuras serão tratadas separadamente em futuras skills.
 
 Instalação opcional no Windows (Git Bash), com internet **somente nesta preparação**:
 
@@ -96,7 +96,7 @@ uv pip install --python skills/preprocessing/.venv -r skills/preprocessing/requi
 skills/preprocessing/.venv/Scripts/docling-tools.exe models download --output-dir skills/preprocessing/models
 ```
 
-Linux/macOS: os dois primeiros comandos são iguais; execute o último com `skills/preprocessing/.venv/bin/docling-tools` no lugar de `Scripts/docling-tools.exe`. O Docling e seus modelos ficam separados das dependências do Studio e do treinamento, fora do Git. A versão principal está fixada, mas as dependências transitivas desse ambiente opcional não estão no uv.lock do Arandu. O modo estruturado deve ser validado com seus PDFs reais; a suíte padrão testa o contrato por conversões simuladas, sem baixar modelos.
+Linux/macOS: os dois primeiros comandos são iguais; execute o último com `skills/preprocessing/.venv/bin/docling-tools` no lugar de `Scripts/docling-tools.exe`. O Docling e seus modelos ficam separados das dependências do Studio e do treinamento, fora do Git. A versão principal está fixada, mas as dependências transitivas desse ambiente opcional não estão no uv.lock do Arandu. O modo Docling deve ser validado com seus PDFs reais; a suíte padrão testa o contrato por conversões simuladas, sem baixar modelos.
 
 Selecione o modo no Studio e clique em **Atualizar índice**; alternativamente:
 
@@ -105,7 +105,7 @@ uv run python main.py preprocess --skill primeiros-socorros --engine docling
 uv run python main.py rag index --skill primeiros-socorros
 ```
 
-Trocar o motor invalida o índice e os embeddings antigos. Para forçar nova extração após alterar manualmente o ambiente/modelos Docling, troque para native e reconstrua antes de voltar a docling. O número de páginas não tem teto fixo, mas processamento, memória e disco são limitados pelo hardware. PDFs não confiáveis não estão isolados em sandbox. O worker usa artefatos locais, flags offline e serviços remotos desativados; não é uma barreira de rede do sistema operacional.
+A atualização para v0.0.23 invalida os índices antigos e embeddings para remover a extração estrutural anterior. Reindexe os documentos; o acervo original e datasets existentes são preservados. Exemplos documentais com fingerprint antigo precisam de nova revisão antes de exportar outro dataset. Trocar o motor também invalida o índice e os embeddings antigos. Para forçar nova extração após alterar manualmente o ambiente/modelos Docling, troque para native e reconstrua antes de voltar a docling. O número de páginas não tem teto fixo, mas processamento, memória e disco são limitados pelo hardware. PDFs não confiáveis não estão isolados em sandbox. O worker usa artefatos locais, flags offline e serviços remotos desativados; não é uma barreira de rede do sistema operacional.
 
 ### Sugestões para LoRA/QLoRA
 

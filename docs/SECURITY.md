@@ -11,3 +11,5 @@ O worker usa checkpoints locais confiáveis safetensors, trust_remote_code=False
 A migração de layout requer backup, treino e Studio encerrados; não sobrescreve destinos nem mescla bases automaticamente. Arquivos antigos mantidos em data/legacy_skills e demais diretórios privados devem ser revisados localmente antes de restaurar ou descartar.
 
 Docling opcional usa um ambiente virtual exclusivo e artefatos locais baixados explicitamente pelo operador; serviços remotos, plugins externos e telemetria HF desabilitados, sem isolamento de rede do SO. A conversão em lotes usa arquivo temporário privado, removido no encerramento normal. Sugestões documentais exibem o trecho e exigem aprovação explícita; o servidor revalida índice e definição antes da inclusão. Proveniência pode conter dados pessoais; revisar antes do treino.
+
+Respostas documentais naturais usam fontes selecionadas, checagem local de números e expansões detectáveis e revisão em outra chamada local do mesmo modelo. Não constituem verificação independente nem proteção infalível contra alucinação ou prompt injection. Dados e referências devem ser conferidos.

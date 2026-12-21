@@ -18,7 +18,7 @@ MAX_FILES = 2000
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_PDF_BYTES = 2 * 1024 * 1024 * 1024
 CHUNK_CHARS = chunking.CHUNK_CHARS
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 STOP = set("a o as os de da do das dos em e com por para que qual quais como um uma se no na nos nas ao aos sobre me explique fale analise informe significado".split())
 
 @dataclass(frozen=True)
@@ -145,7 +145,7 @@ def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerpri
                         pages = pipeline.layout_pages(root, document.path, pages)
                     summary = {"source": document.source, "pages": 0, "pages_without_text": []} if document.is_pdf else None
                     if summary is not None and preprocessing.engine == "docling":
-                        summary["structured_pages"] = []
+                        summary["docling_pages"] = []
                     if summary is not None and config.enabled:
                         summary["ocr_pages"] = []
                     with ExitStack() as stack:
@@ -168,7 +168,7 @@ def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerpri
                             if len(record)==4 and method=="text" and not unreadable and not mixed_scan and record[3].strip():
                                 text=record[3]
                                 method="docling"
-                                summary["structured_pages"].append(page)
+                                summary["docling_pages"].append(page)
                             if summary is not None:
                                 summary["pages"] += 1
                                 if not text.strip():
@@ -290,6 +290,24 @@ def retrieve(root: Path, skill: str, query: str, limit: int = 4) -> list[Passage
     finally:
         if db is not None:
             db.close()
+
+
+def overview_passages(root: Path, skill: str, limit: int = 4) -> list[Passage]:
+    """Amostra distribuída no índice para perguntas gerais de uma base escolhida."""
+    if not 1<=limit<=6:
+        raise ValueError("Limite de trechos inválido")
+    ensure_index(root,skill)
+    _,index=knowledge_paths(root,skill)
+    with closing(sqlite3.connect(index.resolve().as_uri()+"?mode=ro",uri=True)) as db:
+        count=db.execute("SELECT passages FROM index_meta WHERE id=1").fetchone()[0]
+        if not count:
+            return []
+        size=min(limit,count)
+        ids=[1] if size==1 else [1+i*(count-1)//(size-1) for i in range(size)]
+        rows=db.execute("SELECT source,first_line,last_line,body,page,method FROM passages WHERE rowid IN ("+
+                        ",".join("?" for _ in ids)+") ORDER BY rowid",ids)
+        return [Passage(str(a),int(b),int(c),str(d),int(e) if e is not None else None,str(f))
+                for a,b,c,d,e,f in rows]
 
 
 def lookup_terms(root: Path, skill: str, acronyms: list[str], *, refresh: bool = True) -> dict:

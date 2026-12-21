@@ -7,7 +7,7 @@ SENTENCE = re.compile(r"(?<=[.!?;])\s+")
 
 def spans(text):
     """Produz (primeira linha, última linha, conteúdo) dentro de uma página.
-    Preserva títulos explícitos, parágrafos e linhas de tabela quando possível.
+    Preserva títulos explícitos e parágrafos quando possível.
     Linhas enormes são partidas com sobreposição; nada é resumido.
     """
     buffer = []

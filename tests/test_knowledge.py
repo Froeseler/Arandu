@@ -150,9 +150,9 @@ class KnowledgeTests(unittest.TestCase):
         self.assertNotIn("Respiração e Circulação Pulsátil",result.answer)
 
     def test_extra_generated_claim_rejected(self):
-        self.backend.generate.return_value='{"sources":["F1"],"answer":"RCP invenção"}'
+        self.backend.generate.side_effect=['{"sources":["F1"],"answer":"RCP invenção"}','{"supported":false}']
         result=answer(self.app,"Me fale sobre o RCP","qwen","documents",self.root)
-        self.assertEqual(result.status,"invalid_selection")
+        self.assertEqual(result.status,"extractive")
         self.assertNotIn("invenção",result.answer)
 
     def test_unknown_acronym_stays_unknown_in_general_question(self):
