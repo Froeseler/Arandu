@@ -1,6 +1,6 @@
 # Segurança
 
-Arandu executa localmente. A política obrigatória permanece em core/security.py; skills com privilégios são recusadas. Nenhum código de especialista criado pelo usuário é carregado automaticamente. Somente módulos internos fixos da interface, do pré-processamento e do treinamento são executados. Ollama usa loopback, sem proxy, sem redirecionamento e sem modelos explicitamente identificados como remotos.
+Arandu executa localmente por padrão. A política obrigatória permanece em core/security.py; skills com privilégios são recusadas. Nenhum código de especialista criado pelo usuário é carregado automaticamente. Somente módulos internos fixos da interface, do pré-processamento e do treinamento são executados. Ollama usa loopback, sem proxy, sem redirecionamento e sem modelos explicitamente identificados como remotos.
 
 O servidor HTTP usa 127.0.0.1, valida Host, Origin e token de sessão, serve arquivos estáticos permitidos e aplica CSP. Não é um servidor multiusuário: não publique a porta nem exponha por túnel. A proteção não abrange processos maliciosos locais.
 
@@ -13,3 +13,5 @@ A migração de layout requer backup, treino e Studio encerrados; não sobrescre
 Docling opcional usa um ambiente virtual exclusivo e artefatos locais baixados explicitamente pelo operador; serviços remotos, plugins externos e telemetria HF desabilitados, sem isolamento de rede do SO. A conversão em lotes usa arquivo temporário privado, removido no encerramento normal. Sugestões documentais exibem o trecho e exigem aprovação explícita; o servidor revalida índice e definição antes da inclusão. Proveniência pode conter dados pessoais; revisar antes do treino.
 
 Respostas documentais naturais usam fontes selecionadas, checagem local de números e expansões detectáveis e revisão em outra chamada local do mesmo modelo. Não constituem verificação independente nem proteção infalível contra alucinação ou prompt injection. Dados e referências devem ser conferidos.
+
+APIs OpenAI, Anthropic e Gemini são opcionais, com HTTPS para endpoints fixos, sem proxy ou redirecionamento. A chave vem apenas do ambiente. Somente chat RAG com especialista explícito e consentimento por pergunta pode chamar APIs. Pergunta, histórico, trechos e glossário podem sair da máquina, inclusive dados pessoais presentes nesses textos. A revisão pode envolver nova chamada. Não envie material sigiloso; não há anonimização, garantia de retenção zero ou fallback remoto automático. Descoberta por CLI local expõe metadados de especialistas ativos, e consultas podem devolver trechos; execute apenas com agentes locais confiáveis.

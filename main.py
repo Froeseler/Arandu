@@ -39,6 +39,8 @@ def main(argv=None):
         if action=="uninstall":
             command.add_argument("--yes",action="store_true")
     skills_sub.add_parser("list")
+    agent=sub.add_parser("agent",help="Descoberta de especialistas para agentes locais")
+    agent.add_subparsers(dest="agent_command",required=True).add_parser("discover")
     skills_sub.add_parser("migrate-layout",help="Migrar pastas antigas sem apagar dados").add_argument("--yes",action="store_true")
     mem = sub.add_parser("memory", help="Gerenciar memória persistente por skill")
     mem_sub = mem.add_subparsers(dest="memory_command", required=True)
@@ -71,6 +73,7 @@ def main(argv=None):
             command.add_argument("--model", default="auto")
         if action == "ask":
             command.add_argument("--context", default="", help="Contexto anterior da conversa")
+            command.add_argument("--allow-remote",action="store_true",help="Autoriza envio da pergunta e evidências a uma API externa selecionada")
         if action == "chat":
             command.add_argument("--limit", type=int, default=4)
             command.add_argument("--remember", action="store_true", help="Gravar perguntas na memória de uma skill explícita")
@@ -97,6 +100,9 @@ def main(argv=None):
             else:
                 result=skill_manager.set_active(root,args.skill,action=="enable")
             print(json.dumps(result,ensure_ascii=False,indent=2))
+            return 0
+        if args.command=="agent":
+            print(json.dumps(skill_manager.agent_catalog(root),ensure_ascii=False,indent=2))
             return 0
         app = Orchestrator(root)
         if args.command == "preprocess":
@@ -190,7 +196,7 @@ def main(argv=None):
                     else:
                         result = sources_for(retrieve(root, args.skill, prompt, args.limit))
                 else:
-                    result = asdict(answer(app, prompt, args.model, args.skill, root, args.limit, args.context, args.retrieval))
+                    result = asdict(answer(app, prompt, args.model, args.skill, root, args.limit, args.context, args.retrieval,allow_remote=args.allow_remote))
             if args.rag_command in ('search', 'ask', 'glossary'):
                 selected = result.get("routing", {}).get("selected") if isinstance(result, dict) and args.skill == "auto" else args.skill
                 diagnostics = pdf_diagnostics(root, selected) if selected else []

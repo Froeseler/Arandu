@@ -120,6 +120,15 @@ def list_local(root):
     return [{"skill":key,"title":s.title,"enabled":key in active,"base":key in BASE_SKILLS}
             for key,s in sorted(all_skills.items())]
 
+def agent_catalog(root):
+    """Descoberta explícita local, sem instruções, documentos, memória, caminhos ou credenciais."""
+    return {"schema_version":1,"scope":"local",
+            "skills":[{"id":s.id,"title":s.title,"description":s.description,"keywords":list(s.keywords),
+                       "query":{"command":["uv","run","--locked","python","main.py","rag","ask","--skill",s.id,"--stdin"],
+                                "input":"question_utf8","output":"json"}}
+                      for s in load_skills(root/"skills").values()
+                      if not s.permissions and not s.manual_only and s.id not in BASE_SKILLS]}
+
 def set_active(root,skill,active):
     local=folder(root,skill)
     if local is None: raise ValueError("Super Skill inexistente.")

@@ -1,0 +1,5 @@
+schema_version = 1
+id = "anthropic"
+name = "anthropic (API)"
+kind = "llm"
+backend = "anthropic"

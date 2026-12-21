@@ -5,6 +5,7 @@ import json
 from . import memory
 from .catalog import load_models, load_skills
 from .runtime import Demo, Ollama
+from .remote import Remote, PROVIDERS, configuration
 from .routing import RoutePlan, choose_model, choose_skill
 from .security import authorize
 from .semantic import semantic_skill
@@ -14,7 +15,7 @@ class Orchestrator:
         self.root = root
         self.models = load_models(root / "models")
         self.skills = load_skills(root / "skills")
-        self.backends = {"demo": Demo(), "ollama": Ollama()} if backends is None else backends
+        self.backends = {"demo": Demo(), "ollama": Ollama(), **{p:Remote(p) for p in PROVIDERS}} if backends is None else backends
         with (root / "config" / "routing.toml").open("rb") as stream:
             config = tomllib.load(stream)
         order = config.get("model_order")
@@ -35,7 +36,7 @@ class Orchestrator:
                 or type(self.margin) not in (float, int) or not 0 < self.margin <= 1):
             raise ValueError("Parâmetros semânticos inválidos.")
 
-    def plan(self, prompt: str, model_id: str = "auto", skill_id: str = "auto") -> RoutePlan:
+    def plan(self, prompt: str, model_id: str = "auto", skill_id: str = "auto", *, allow_remote=False) -> RoutePlan:
         if not prompt.strip() or len(prompt) > 32768:
             raise ValueError("Informe uma pergunta de até 32768 caracteres.")
         if skill_id == "auto":
@@ -59,9 +60,12 @@ class Orchestrator:
             model, model_reason = self.models[model_id], "explicit"
         else:
             raise ValueError("Modelo inexistente. Consulte o catálogo.")
-        authorize(skill, model)
+        authorize(skill, model,allow_remote=allow_remote)
+        if model.backend in PROVIDERS and skill_id=="auto": raise PermissionError("Escolha explicitamente o especialista para usar API externa.")
         if model.backend not in self.backends:
             raise ValueError("Backend indisponível")
+        if model.backend in PROVIDERS and isinstance(self.backends[model.backend], Remote):
+            configuration(model.backend)
         # Apenas em consultas sem correspondência inequívoca e no backend real.
         if (skill_id == "auto" and skill_reason != "keyword_match"
                 and model.backend == "ollama" and self.semantic_enabled):
@@ -86,7 +90,7 @@ class Orchestrator:
                 skill = self.skills["interface"]
                 skill_reason = "semantic_error"
             authorize(skill, model)
-        return RoutePlan(model.id, skill.id, skill_reason, model_reason)
+        return RoutePlan(model.id, skill.id, skill_reason, model_reason, "remote" if model.backend in PROVIDERS else "local")
 
     def ask(self, prompt: str, model_id: str = "auto", skill_id: str = "auto") -> str:
         plan = self.plan(prompt, model_id, skill_id)
