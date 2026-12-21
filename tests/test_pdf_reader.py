@@ -65,7 +65,7 @@ class PDFTests(unittest.TestCase):
     def test_rag_source_contains_page(self):
         (self.folder/"manual.pdf").write_bytes(pdf_fixture(["Primeira", "RCP significa exemplo"]))
         backend = Mock()
-        backend.generate.return_value = "RCP significa exemplo. [F1]"
+        backend.generate.return_value = '{"sources":["F1"]}'
         app = Orchestrator(self.root, {"ollama": backend, "demo": Mock()})
         result = answer(app, "RCP", "qwen", "documents", self.root)
         self.assertEqual(result.sources[0]["page"], 2)

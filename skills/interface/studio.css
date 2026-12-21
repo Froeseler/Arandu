@@ -22,3 +22,9 @@ label:has(>input[type=checkbox]){flex-direction:row;align-items:center}label>inp
 .source-detail{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:7px 0;background:#f8faf7}
 .source-detail summary{cursor:pointer;color:var(--green-dark);font-size:13px;overflow-wrap:anywhere}
 .source-detail pre{font:inherit;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0 0;max-height:260px;overflow:auto}
+
+.top-controls{display:flex;align-items:center;gap:12px}
+.language-control{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:11px;color:var(--muted)}
+.language-control select{width:auto;min-height:32px;font-size:12px;padding:6px 8px}
+@media(max-width:800px){.language-control{font-size:0}.language-control select{font-size:12px}}
+@media(max-width:560px){.top-controls .connection{display:none}}

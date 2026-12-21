@@ -21,7 +21,7 @@ from core.orchestrator import Orchestrator
 from core.skill_storage import folder, paths, under
 
 MAX_BODY = 45 * 1024 * 1024
-ASSETS = {"": ("index.html","text/html; charset=utf-8"),
+ASSETS = {"i18n.js": ("i18n.js","text/javascript; charset=utf-8"),"": ("index.html","text/html; charset=utf-8"),
           "studio.css": ("studio.css","text/css; charset=utf-8"),
           "studio.js": ("studio.js","text/javascript; charset=utf-8")}
 
@@ -158,6 +158,13 @@ def dispatch(root,data,*,documents=()):
         if data.get("confirm") is not True: raise ValueError("Confirme o treinamento local.")
         return trainer.manager(root).start(sid,data)
     if action=="trainer_cancel": return trainer.manager(root).cancel(sid)
+    if action=="edit":
+        if data.get("id",sid)!=sid: raise ValueError("O identificador não pode ser alterado.")
+        keys=data.get("keywords",[])
+        if not isinstance(keys,list) or len(keys)>30: raise ValueError("Informe até 30 palavras-chave.")
+        skill_manager.edit(root,sid,title=_text(data.get("title"),160),description=_text(data.get("description"),4096),
+                           keywords=[_text(k,100) for k in keys],instructions=_text(data.get("instructions"),16000))
+        return detail(root,sid)
     if action=="instructions":
         local=folder(root,sid)
         if not under(root.resolve(),local/".local.json").is_file():

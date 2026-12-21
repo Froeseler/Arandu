@@ -19,7 +19,7 @@ class SkillMemoryTests(unittest.TestCase):
         self.root=Path(tmp.name)
         fixture(self.root)
         self.backend=Mock()
-        self.backend.generate.return_value="Resposta [F1]"
+        self.backend.generate.return_value='{"sources":["F1"]}'
         self.app=Orchestrator(self.root,{"ollama":self.backend,"demo":Mock()})
 
     def test_storage_layout(self):

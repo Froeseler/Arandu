@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import tempfile
 import unicodedata
+import tomllib
 from .catalog import VALID_ID, load_skills
 from .skill_storage import folder, under
 
@@ -74,6 +75,44 @@ def create(root,skill,title,description="",*,instructions=None,keywords=None, oc
         staged.rename(target)
     return {"skill":skill,"created":True,"path":str(target)}
 
+
+def edit(root,skill,*,title,description,keywords,instructions):
+    """Edita somente metadados e instruções da skill local; preserva identidade e recursos."""
+    root=root.resolve()
+    local=folder(root,skill)
+    if local is None or skill in BASE_SKILLS or not under(root,local/".local.json").is_file():
+        raise PermissionError("Somente especialistas criados localmente podem ser editados.")
+    current=load_skills(root/"skills").get(skill)
+    if current is None or current.permissions:
+        raise PermissionError("Especialista não autorizado.")
+    item_path=under(root,local/"manifest.toml")
+    instructions_path=under(root,local/"SKILL.md")
+    before=item_path.read_bytes()
+    item=tomllib.loads(before.decode("utf-8"))
+    item.update(title=title,description=description,keywords=keywords)
+    validate_manifest(item)
+    if not isinstance(instructions,str) or not instructions.strip() or len(instructions.encode("utf-8"))>65536 or "\x00" in instructions:
+        raise ValueError("Instruções inválidas ou grandes demais.")
+    # Não converte campos TOML desconhecidos (evita perda silenciosa).
+    if any(type(v) not in (int,bool,str,list) or isinstance(v,list) and not all(isinstance(x,str) for x in v) for v in item.values()):
+        raise ValueError("Manifesto contém campos não suportados pelo editor.")
+    manifest=("\n".join(f"{k} = {json.dumps(v,ensure_ascii=False)}" for k,v in item.items())+"\n").encode("utf-8")
+    if len(manifest)>65536: raise ValueError("Manifesto grande demais.")
+    # Valida a serialização antes de publicar. Os dados são trocados por arquivos
+    # temporários; se a segunda troca falhar, restaura o manifesto anterior.
+    tomllib.loads(manifest.decode("utf-8"))
+    with tempfile.TemporaryDirectory(prefix=".edit-",dir=local) as tmp:
+        tmp=Path(tmp)
+        (tmp/"manifest").write_bytes(manifest)
+        (tmp/"instructions").write_bytes(instructions.encode("utf-8"))
+        (tmp/"previous").write_bytes(before)
+        os.replace(tmp/"manifest",item_path)
+        try:
+            os.replace(tmp/"instructions",instructions_path)
+        except OSError:
+            os.replace(tmp/"previous",item_path)
+            raise
+    return {"skill":skill,"edited":True}
 
 def list_local(root):
     all_skills=load_skills(root/"skills",include_disabled=True)

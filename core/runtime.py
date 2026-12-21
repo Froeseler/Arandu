@@ -5,10 +5,10 @@ import math
 import urllib.request
 
 class Backend(Protocol):
-    def generate(self, model: str, instructions: str, prompt: str) -> str: ...
+    def generate(self, model: str, instructions: str, prompt: str, *, response_schema=None) -> str: ...
 
 class Demo:
-    def generate(self, model: str, instructions: str, prompt: str) -> str:
+    def generate(self, model: str, instructions: str, prompt: str, *, response_schema=None) -> str:
         return "[DEMO — sem IA] Fluxo local executado. Suas instruções e pergunta foram encaminhadas ao backend de demonstração."
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -80,11 +80,15 @@ class Ollama:
         except (OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
             raise RuntimeError("Embeddings locais indisponíveis ou inválidos.") from exc
 
-    def generate(self, model: str, instructions: str, prompt: str) -> str:
-        body = json.dumps({"model": model, "stream": False, "messages": [
-            {"role": "system", "content": instructions},
-            {"role": "user", "content": prompt},
-        ]}).encode("utf-8")
+    def generate(self, model: str, instructions: str, prompt: str, *, response_schema=None) -> str:
+        payload={"model":model,"stream":False,"messages":[
+            {"role":"system","content":instructions},
+            {"role":"user","content":prompt},
+        ]}
+        if response_schema is not None:
+            payload["format"]=response_schema
+            payload["options"]={"temperature":0,"num_predict":256}
+        body=json.dumps(payload).encode("utf-8")
         req = urllib.request.Request("http://127.0.0.1:11434/api/chat", data=body,
                                      headers={"Content-Type": "application/json"})
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
