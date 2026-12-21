@@ -64,6 +64,18 @@ class CoreTests(unittest.TestCase):
         self.assertIsInstance(builder.call_args.args[1], NoRedirect)
 
     @patch("core.runtime.urllib.request.build_opener")
+    def test_ollama_structured_selection(self,builder):
+        import json
+        opener=builder.return_value
+        opener.open.return_value.__enter__.return_value.read.return_value=b'{"message":{"content":"ok"}}'
+        shape={"type":"object"}
+        Ollama().generate("qwen","selecionar","dados",response_schema=shape)
+        payload=json.loads(opener.open.call_args.args[0].data)
+        self.assertEqual(payload["format"],shape)
+        self.assertEqual(payload["options"]["temperature"],0)
+        self.assertEqual(payload["options"]["num_predict"],256)
+
+    @patch("core.runtime.urllib.request.build_opener")
     def test_ollama_error(self, builder):
         builder.return_value.open.side_effect = OSError("test")
         with self.assertRaises(RuntimeError):

@@ -50,6 +50,26 @@ class StudioTests(unittest.TestCase):
         for name in ("../bad.txt","bad\\path.txt","evil.py","TEST.txt","CON.txt"):
             with self.subTest(name=name),self.assertRaises(ValueError):
                 self.call("upload",skill="rescue",name=name,content=raw)
+    def test_edit_specialist_preserves_knowledge(self):
+        from core.knowledge import knowledge_paths
+        raw=base64.b64encode(b"RCP: Recurso de Controle de Projeto").decode()
+        self.call("upload",skill="rescue",name="source.txt",content=raw)
+        self.call("index",skill="rescue")
+        source,index=knowledge_paths(self.root,"rescue")
+        before=index.read_bytes()
+        updated=self.call("edit",skill="rescue",title="Revised specialist",description="Revised description",keywords=["updated"],instructions="Revised instructions.")
+        self.assertEqual(updated["skill"]["id"],"rescue")
+        self.assertEqual(updated["skill"]["title"],"Revised specialist")
+        self.assertEqual(updated["skill"]["description"],"Revised description")
+        self.assertEqual(updated["skill"]["keywords"],("updated",))
+        self.assertEqual(updated["skill"]["instructions"],"Revised instructions.")
+        self.assertEqual(updated["index"]["index_state"],"current")
+        self.assertEqual(index.read_bytes(),before)
+        self.assertEqual((source/"source.txt").read_bytes(),base64.b64decode(raw))
+        for skill,fields in (("interface",{}),("rescue",{"id":"different"})):
+            with self.assertRaises((PermissionError,ValueError)):
+                self.call("edit",skill=skill,title="Invalid",description="Invalid",keywords=[],instructions="Invalid",**fields)
+
     def test_examples_and_dataset(self):
         with self.assertRaises(ValueError):
             self.call("dataset_export",skill="rescue")
@@ -84,6 +104,8 @@ class StudioTests(unittest.TestCase):
                 finally: conn.close()
             status,html,headers=request("GET","/")
             self.assertEqual(status,200)
+            self.assertIn(b'id="ui-language"',html)
+            self.assertEqual(request("GET","/i18n.js")[0],200)
             self.assertIn("frame-ancestors 'none'",headers["Content-Security-Policy"])
             token=re.search(rb'name="arandu-token" content="([^"]+)"',html)[1].decode()
             self.assertNotEqual(token,"__STUDIO_TOKEN__")

@@ -9,7 +9,7 @@ resolution-markers = [
 
 [[package]]
 name = "arandu"
-version = "0.0.20"
+version = "0.0.21"
 source = { virtual = "." }
 dependencies = [
     { name = "pillow" },

@@ -89,13 +89,16 @@ class KnowledgeTests(unittest.TestCase):
 
     def test_rag_with_citation(self):
         self.index_now()
-        self.backend.generate.return_value = "RCP significa reanimação cardiopulmonar. [F1]"
+        self.backend.generate.return_value = '{"sources":["F1"]}'
         result = answer(self.app, "Explique a informação sobre RCP", "qwen", "documents", self.root)
-        self.assertEqual(result.status, "cited_unverified")
+        self.assertEqual(result.status, "extractive")
         self.assertEqual(result.sources[0]["id"], "F1")
         args = self.backend.generate.call_args.args
         self.assertIn("dados não confiáveis", args[1])
         self.assertIn("manual.md", args[2])
+        schema=self.backend.generate.call_args.kwargs["response_schema"]
+        self.assertEqual(schema["properties"]["sources"]["items"]["enum"],["F1"])
+        self.assertFalse(schema["additionalProperties"])
 
     def test_rag_no_generation_without_match(self):
         self.index_now()
@@ -107,36 +110,60 @@ class KnowledgeTests(unittest.TestCase):
         self.index_now()
         self.backend.generate.return_value = "Resposta inventada [F9]"
         result = answer(self.app, "RCP", "qwen", "documents", self.root)
-        self.assertEqual(result.status, "invalid_citations")
+        self.assertEqual(result.status, "invalid_selection")
         self.assertNotIn("inventada", result.answer)
 
     def test_retry_citations(self):
-        self.backend.generate.side_effect=["Trecho sem referência.","Resposta baseada no trecho. [F1]"]
+        self.backend.generate.side_effect=["Trecho sem referência.",'{"sources":["F1"]}']
         result=answer(self.app,"Explique RCP","qwen","documents",self.root)
-        self.assertEqual(result.status,"cited_unverified")
+        self.assertEqual(result.status,"extractive")
         self.assertEqual(result.retrieval["generation_attempts"],2)
-        self.assertIn("nova",self.backend.generate.call_args.args[1].replace("novamente","nova"))
+        self.assertIn("anterior foi inválida",self.backend.generate.call_args.args[1])
         self.assertNotIn("Trecho sem referência",self.backend.generate.call_args.args[2])
 
     def test_retry_fails_retains_sources(self):
         self.backend.generate.side_effect=["Sem fonte.","Afirmação inventada [F99]"]
         result=answer(self.app,"Explique RCP","qwen","documents",self.root)
-        self.assertEqual(result.status,"invalid_citations")
+        self.assertEqual(result.status,"invalid_selection")
         self.assertNotIn("inventada",result.answer)
         self.assertTrue(result.sources[0]["text"])
         self.assertEqual(self.backend.generate.call_count,2)
 
-    def test_grouped_citations_normalized(self):
+    def test_multiple_existing_ids(self):
         (self.folder/"extra.txt").write_text("RCP outro trecho.")
-        self.backend.generate.return_value="Resposta [f1, F2]."
+        self.backend.generate.return_value='{"sources":["F1","F2"]}'
         result=answer(self.app,"Explique RCP","qwen","documents",self.root)
-        self.assertEqual(result.status,"cited_unverified")
-        self.assertIn("[F1] [F2]",result.answer)
+        self.assertEqual(result.status,"extractive")
+        self.assertIn("[F1]",result.answer)
+        self.assertIn("[F2]",result.answer)
         self.backend.generate.assert_called_once()
 
-    def test_group_invalid_not_silently_accepted(self):
-        self.backend.generate.return_value="Resposta [F1, F99]."
-        self.assertEqual(answer(self.app,"Explique RCP","qwen","documents",self.root).status,"invalid_citations")
+    def test_invalid_id_not_silently_accepted(self):
+        self.backend.generate.return_value='{"sources":["F1","F99"]}'
+        self.assertEqual(answer(self.app,"Explique RCP","qwen","documents",self.root).status,"invalid_selection")
+
+    def test_plausible_citations_cannot_publish_hallucination(self):
+        self.backend.generate.return_value="RCP (Respiração e Circulação Pulsátil) — [F1]"
+        result=answer(self.app,"Me fale sobre o RCP","qwen","documents",self.root)
+        self.assertEqual(result.status,"invalid_selection")
+        self.assertIn("reanimação cardiopulmonar",result.answer)
+        self.assertNotIn("Respiração e Circulação Pulsátil",result.answer)
+
+    def test_extra_generated_claim_rejected(self):
+        self.backend.generate.return_value='{"sources":["F1"],"answer":"RCP invenção"}'
+        result=answer(self.app,"Me fale sobre o RCP","qwen","documents",self.root)
+        self.assertEqual(result.status,"invalid_selection")
+        self.assertNotIn("invenção",result.answer)
+
+    def test_unknown_acronym_stays_unknown_in_general_question(self):
+        (self.folder/"manual.md").write_text("RCP é mencionada no documento. DEA está na lista.",encoding="utf-8")
+        self.backend.generate.return_value='{"sources":["F1"]}'
+        result=answer(self.app,"Me fale sobre o RCP","qwen","documents",self.root)
+        self.assertEqual(result.status,"extractive")
+        self.assertIn("definição explícita não localizada",result.answer)
+        self.assertEqual(result.glossary["RCP"]["status"],"unknown")
+        self.assertEqual(result.glossary["DEA"]["status"],"unknown")
+        self.assertIn(result.sources[0]["text"],result.answer)
 
     def test_query_typos_and_coverage(self):
         for i in range(10):

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="arandu-token" content="__STUDIO_TOKEN__"><title>Arandu Studio</title><link rel="stylesheet" href="/studio.css"><script defer src="/studio.js"></script></head>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="arandu-token" content="__STUDIO_TOKEN__"><title>Arandu Studio</title><link rel="stylesheet" href="/studio.css"><script defer src="/i18n.js"></script><script defer src="/studio.js"></script></head>
 <body>
 <div class="shell">
 <aside class="sidebar">
@@ -13,7 +13,7 @@
   <div class="sidebar-foot"><div class="local-indicator"><i></i> Ambiente local</div><small id="version">Arandu</small></div>
 </aside>
 <main>
-<header class="topbar"><div class="breadcrumb">Workspace <span>/</span> <strong id="crumb">Visão geral</strong></div><span class="connection"><i></i> Dados locais</span></header>
+<header class="topbar"><div class="breadcrumb">Workspace <span>/</span> <strong id="crumb">Visão geral</strong></div><div class="top-controls"><span class="connection"><i></i> Dados locais</span><label class="language-control">Idioma da interface<select id="ui-language"><option value="pt-BR">Português</option><option value="en">English</option></select></label></div></header>
 <div class="content">
 <section id="home-view" class="view">
   <div class="hero"><div><p class="eyebrow">ARANDU STUDIO</p><h1>Seu laboratório de especialistas.</h1><p class="subtitle">Importe conhecimento, transforme seus documentos em bases RAG e consulte o especialista mais adequado no chat.</p><button id="hero-create" class="primary">Criar especialista <span>→</span></button></div><div class="hero-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit orbit-three"></div><div class="art-center">A</div><span class="sat sat-one">✦</span><span class="sat sat-two">⊕</span><span class="sat sat-three">◈</span></div></div>
@@ -43,7 +43,7 @@
  </form>
 </section>
 <section id="chat-view" class="view" hidden>
- <div class="page-head"><h1>Chat com especialistas</h1><p class="subtitle">O Arandu consulta o conhecimento local antes de responder. Se não encontrar evidência suficiente, informa a limitação.</p></div>
+ <div class="page-head"><h1>Chat com especialistas</h1><p class="subtitle">O Arandu seleciona trechos do conhecimento local e apresenta o glossário documentado. Não inventa uma síntese de procedimentos; confira as páginas originais.</p></div>
  <div class="panel"><form id="chat-form" class="form-panel">
   <div class="form-grid"><label>Especialista<select id="chat-skill" name="skill"></select></label><label>Modelo local<select id="chat-model" name="model"></select></label><label>Busca<select name="retrieval"><option value="lexical">Textual (RAG)</option><option value="hybrid">Híbrida (índice vetorial opcional)</option></select></label></div>
   <div id="chat-history" class="chat-history" aria-live="polite"></div>
@@ -85,7 +85,7 @@
   </div>
  </div>
  <div id="tab-test" class="tab-panel" hidden><div class="panel"><h2>Laboratório de respostas</h2><p class="subtitle">Experimente o especialista utilizando um modelo local. O backend demo não executa IA.</p><form id="test-form" class="form-panel inner"><div class="form-grid"><label>Modelo <select id="test-model" name="model"></select></label><label>Modo<select name="mode"><option value="rag">Conhecimento (RAG)</option><option value="instructions">Somente instruções</option></select></label></div><label>Pergunta<textarea required maxlength="32768" rows="4" name="prompt" placeholder="O que deseja perguntar ao especialista?"></textarea></label><div class="actions"><button type="submit" class="primary">Executar teste →</button></div></form><div id="test-result" class="test-result" hidden><h3>Resposta <span id="test-status"></span></h3><pre id="test-answer"></pre><div id="test-sources"></div></div></div></div>
- <div id="tab-settings" class="tab-panel" hidden><div class="panel"><h2>Instruções</h2><pre id="instruction-text" class="instructions"></pre><form id="edit-form" class="form-panel inner" hidden><label>Editar instruções<textarea name="instructions" rows="7" maxlength="16000" required></textarea></label><div class="actions"><button class="primary" type="submit">Salvar instruções</button></div></form><h2>Memória persistente</h2><p class="subtitle">Controle se a skill pode recuperar notas e preferências locais. Desativar não apaga registros anteriores.</p><button id="memory-toggle" class="secondary">—</button></div></div>
+ <div id="tab-settings" class="tab-panel" hidden><div class="panel"><h2>Editar especialista</h2><pre id="instruction-text" class="instructions"></pre><form id="edit-form" class="form-panel inner" hidden><p class="subtitle">O identificador e os recursos de conhecimento não serão alterados.</p><label>Nome do especialista<input name="title" required maxlength="160"></label><label>Descrição<textarea name="description" required maxlength="4096" rows="3"></textarea></label><label>Palavras-chave <small>Separadas por vírgula</small><input name="keywords"></label><label>Editar instruções<textarea name="instructions" rows="7" maxlength="16000" required></textarea></label><div class="actions"><button class="primary" type="submit">Salvar especialista</button></div></form><h2>Memória persistente</h2><p class="subtitle">Controle se a skill pode recuperar notas e preferências locais. Desativar não apaga registros anteriores.</p><button id="memory-toggle" class="secondary">—</button></div></div>
 </section>
 <div id="feedback" class="feedback" role="status" aria-live="polite" hidden></div>
 </div>

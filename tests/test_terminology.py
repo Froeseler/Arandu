@@ -87,9 +87,9 @@ class TerminologyTests(unittest.TestCase):
 
     def test_glossary_added_to_llm(self):
         self.text("a.txt", "RCP significa reanimação cardiopulmonar.")
-        self.ollama.generate.return_value = "Veja o texto [F1]"
+        self.ollama.generate.return_value = '{"sources":["F1"]}'
         result = answer(self.app, "Explique o uso de RCP", "qwen", "documents", self.root)
-        self.assertEqual(result.status, "cited_unverified")
+        self.assertEqual(result.status, "extractive")
         self.assertEqual(result.glossary["RCP"]["status"], "defined")
         self.assertIn('"glossario"', self.ollama.generate.call_args.args[2])
 

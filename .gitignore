@@ -27,6 +27,7 @@ skills/interface/*
 !skills/interface/index.html
 !skills/interface/studio.css
 !skills/interface/studio.js
+!skills/interface/i18n.js
 skills/training/*
 !skills/training/manifest.toml
 !skills/training/SKILL.md
