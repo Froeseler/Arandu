@@ -53,6 +53,9 @@ def main(argv=None):
             command.add_argument("--kind", choices=("note","preference"), default="note")
         if action=="clear":
             command.add_argument("--yes", action="store_true")
+    prep = sub.add_parser("preprocess", help="Configurar o processamento de um especialista")
+    prep.add_argument("--skill", required=True)
+    prep.add_argument("--engine", choices=("native", "docling"))
     rag = sub.add_parser("rag", help="Consultar uma biblioteca de conhecimento local")
     rag_sub = rag.add_subparsers(dest="rag_command", required=True)
     for action in ("index", "status", "search", "ask", "glossary", "chat", "embed"):
@@ -96,7 +99,13 @@ def main(argv=None):
             print(json.dumps(result,ensure_ascii=False,indent=2))
             return 0
         app = Orchestrator(root)
-        if args.command == "catalog":
+        if args.command == "preprocess":
+            from skills.preprocessing import pipeline
+            skill = app.skills.get(args.skill)
+            if not skill or skill.permissions: raise PermissionError("Skill não autorizada.")
+            config = pipeline.configure(root,args.skill,args.engine) if args.engine else pipeline.settings(root,args.skill)
+            print(json.dumps(asdict(config),ensure_ascii=False,indent=2))
+        elif args.command == "catalog":
             for model in app.models.values():
                 print(f"model {model.id}: {model.kind} / {model.backend}")
             for skill in app.skills.values():

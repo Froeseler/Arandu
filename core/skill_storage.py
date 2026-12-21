@@ -83,7 +83,7 @@ def migrate_layout(root,*,confirmed=False):
             if not manifest.is_file(): continue
             item=tomllib.loads(manifest.read_text(encoding="utf-8"))
             sid=item.get("id")
-            if not isinstance(sid,str) or not VALID_ID.fullmatch(sid) or sid!=child.name or sid in ("auto","interface","training","installed","specialists"):
+            if not isinstance(sid,str) or not VALID_ID.fullmatch(sid) or sid!=child.name or sid in ("auto","interface","training","preprocessing","installed","specialists"):
                 raise ValueError("Super Skill legada com ID inválido ou reservado: "+child.name)
             target=under(root,base/sid)
             if target.exists(): raise ValueError("Conflito de destino; nenhuma mudança iniciada: "+sid)

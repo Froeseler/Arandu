@@ -11,13 +11,14 @@ from .catalog import VALID_ID
 from .routing import tokens
 from .pdf_reader import extract_pdf
 from . import ocr
+from skills.preprocessing import pipeline, chunking
 from .terminology import extract_definitions, normalize, ACRONYM_RE
 
 MAX_FILES = 2000
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_PDF_BYTES = 2 * 1024 * 1024 * 1024
-CHUNK_CHARS = 1300
-SCHEMA_VERSION = 6
+CHUNK_CHARS = chunking.CHUNK_CHARS
+SCHEMA_VERSION = 7
 STOP = set("a o as os de da do das dos em e com por para que qual quais como um uma se no na nos nas ao aos sobre me explique fale analise informe significado".split())
 
 @dataclass(frozen=True)
@@ -32,35 +33,9 @@ class Passage:
 from .skill_storage import under as _under, paths as knowledge_paths
 
 def chunk_text(source: str, text: str, page: int | None = None, method: str = "text"):
-    """Agrupar linhas e dividir linhas muito longas sem perder sua referência."""
-    buffer = []
-    length = 0
-    first = last = 0
-    for number, line in enumerate(text.splitlines(), 1):
-        offset = 0
-        while offset < max(len(line), 1):
-            end = min(len(line),offset+CHUNK_CHARS)
-            if end < len(line):
-                boundary = line.rfind(" ", offset+CHUNK_CHARS//2, end)
-                if boundary > offset: end=boundary
-            piece=line[offset:end]
-            if end >= len(line):
-                offset=max(len(line),1)
-            else:
-                # Sobreposição curta preserva termos na fronteira de fragmentos.
-                offset=max(offset+1,end-120)
-            if buffer and length + len(piece) + 1 > CHUNK_CHARS:
-                content = "\n".join(buffer)
-                if content.strip():
-                    yield Passage(source, first, last, content, page, method)
-                buffer, length = [], 0
-            if not buffer:
-                first = number
-            buffer.append(piece)
-            length += len(piece) + 1
-            last = number
-    if buffer and "\n".join(buffer).strip():
-        yield Passage(source, first, last, "\n".join(buffer), page, method)
+    """Fragmentar sem atravessar páginas, mantendo linhas do texto extraído."""
+    for first, last, content in chunking.spans(text):
+        yield Passage(source, first, last, content, page, method)
 
 @dataclass(frozen=True)
 class Document:
@@ -104,7 +79,7 @@ def scan(root: Path, skill: str) -> tuple[list[Document], str]:
             if "\x00" in text:
                 raise ValueError("Arquivo de texto contém dados binários.")
         documents.append(Document(path.relative_to(source_dir).as_posix(), digest, path, is_pdf))
-    manifest = json.dumps([asdict(ocr.settings(root, skill)), [(d.source, d.digest) for d in documents]], ensure_ascii=True, separators=(",", ":"))
+    manifest = json.dumps([asdict(ocr.settings(root, skill)), pipeline.fingerprint(root, skill), [(d.source, d.digest) for d in documents]], ensure_ascii=True, separators=(",", ":"))
     fingerprint = hashlib.sha256(manifest.encode()).hexdigest()
     return documents, fingerprint
 
@@ -129,7 +104,8 @@ def _metadata(index: Path) -> dict | None:
 def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerprint: str, progress=None) -> dict:
     """Publicação atômica: reaproveita fragmentos/OCR de documentos inalterados."""
     config = ocr.settings(root, skill)
-    config_key = json.dumps(asdict(config), sort_keys=True)
+    preprocessing = pipeline.settings(root, skill)
+    config_key = json.dumps([asdict(config), pipeline.fingerprint(root, skill)], sort_keys=True)
     _, index = knowledge_paths(root, skill)
     index.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".arandu-", suffix=".sqlite3", dir=index.parent)
@@ -165,14 +141,18 @@ def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerpri
                     reused += 1
                 else:
                     pages = extract_pdf(document.path,image_hints=config.enabled) if document.is_pdf else [(None, document.path.read_text(encoding="utf-8-sig"))]
+                    if document.is_pdf and preprocessing.engine == "docling":
+                        pages = pipeline.layout_pages(root, document.path, pages)
                     summary = {"source": document.source, "pages": 0, "pages_without_text": []} if document.is_pdf else None
+                    if summary is not None and preprocessing.engine == "docling":
+                        summary["structured_pages"] = []
                     if summary is not None and config.enabled:
                         summary["ocr_pages"] = []
                     with ExitStack() as stack:
                         renderer=None
                         for record in pages:
                             page,text=record[:2]
-                            mixed_scan=len(record)==3 and record[2]
+                            mixed_scan=len(record)>=3 and record[2]
                             if progress and page is not None: progress({"file":document.source,"file_number":file_number,"files":len(documents),"page":page})
                             method = "text"
                             # Evita OCR em páginas textuais curtas legítimas (siglas, títulos).
@@ -185,6 +165,10 @@ def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerpri
                                     text=recognized
                                     method="ocr"
                                 summary["ocr_pages"].append(page)
+                            if len(record)==4 and method=="text" and not unreadable and not mixed_scan and record[3].strip():
+                                text=record[3]
+                                method="docling"
+                                summary["structured_pages"].append(page)
                             if summary is not None:
                                 summary["pages"] += 1
                                 if not text.strip():

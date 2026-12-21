@@ -1,0 +1,2 @@
+# Ambiente opcional isolado do Arandu e do treinador.
+docling==2.115.0
