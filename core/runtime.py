@@ -87,7 +87,7 @@ class Ollama:
         ]}
         if response_schema is not None:
             payload["format"]=response_schema
-            payload["options"]={"temperature":0,"num_predict":256}
+            payload["options"]={"temperature":0,"num_predict":640 if "answer" in response_schema.get("properties",{}) else 256}
         body=json.dumps(payload).encode("utf-8")
         req = urllib.request.Request("http://127.0.0.1:11434/api/chat", data=body,
                                      headers={"Content-Type": "application/json"})

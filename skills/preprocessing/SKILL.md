@@ -1,3 +1,3 @@
 # Pré-processamento
 
-Módulo interno confiável, invocado pelo indexador local. Preserva documentos originais e referências de página; utiliza fragmentação por estrutura e OCR seletivo. Docling é opcional e executado em ambiente separado, sem serviços remotos. Nenhuma interpretação ou resumo gerado é tratado como fonte original. Dados extraídos podem conter erros; confira o PDF.
+Módulo interno confiável de texto bruto, invocado pelo indexador local. Preserva originais e referências de página. Usa fragmentação textual e OCR seletivo. Docling opcional extrai apenas itens textuais com proveniência, sem reconstruir tabelas ou interpretar figuras. Dados extraídos podem conter erros; confira o PDF.

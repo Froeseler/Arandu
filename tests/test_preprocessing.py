@@ -22,12 +22,12 @@ class PreprocessingTests(unittest.TestCase):
         self.assertEqual(knowledge.retrieve(self.root,"documents","ABC")[0].method,"text")
         pipeline.configure(self.root,"documents","docling")
         self.assertEqual(knowledge.index_status(self.root,"documents")["index_state"],"outdated")
-        with patch.object(pipeline,"_convert",return_value={"1":"# Section\n\nABC: Advanced Better Concept","2":"Other"}) as engine:
+        with patch.object(pipeline,"_convert",return_value={"1":"Section\n\nABC: Advanced Better Concept","2":"Other"}) as engine:
             status=knowledge.rebuild(self.root,"documents")
             hits=knowledge.retrieve(self.root,"documents","ABC")
         self.assertEqual(hits[0].method,"docling")
         self.assertEqual(hits[0].page,1)
-        self.assertEqual(status["pdf_summary"][0]["structured_pages"],[1,2])
+        self.assertEqual(status["pdf_summary"][0]["docling_pages"],[1,2])
         self.assertEqual(engine.call_count,1)
         self.assertEqual(knowledge.lookup_terms(self.root,"documents",["ABC"])["ABC"]["status"],"defined")
 
@@ -73,11 +73,34 @@ class PreprocessingTests(unittest.TestCase):
         self.assertEqual(parts,[(1,3,"# A\nABC\n"),(4,5,"# B\nDEF")])
         self.assertTrue(all(len(t)<=chunking.CHUNK_CHARS for _,_,t in chunking.spans("word. "*1000)))
 
-    def test_two_column_markdown_glossary(self):
-        row="| ABC | Advanced Better Concept |"
-        definitions=list(extract_definitions(row))
-        self.assertEqual((definitions[0].acronym,definitions[0].excerpt),("ABC",row))
-        self.assertEqual(list(extract_definitions("| ABC | Advanced Better Concept | Not a definition |")),[])
+    def test_no_special_table_interpretation(self):
+        self.assertEqual(list(extract_definitions("| ABC | Advanced Better Concept |")),[])
+
+    def test_docling_text_only_and_physical_page(self):
+        from types import SimpleNamespace
+        from skills.preprocessing.worker import text_pages
+        class Text:
+            def __init__(self,text,*pages):
+                self.text=text
+                self.prov=[SimpleNamespace(page_no=page) for page in pages]
+        class FakeDocument:
+            def iterate_items(self, *, traverse_pictures):
+                assert not traverse_pictures
+                yield Text("Title",1),0
+                yield SimpleNamespace(text="Table data",prov=[]),0
+                yield Text("Paragraph",1),0
+                yield Text("Another page",2),0
+        self.assertEqual(text_pages(FakeDocument(),Text,{1,2}),{"1":"Title\n\nParagraph","2":"Another page"})
+
+    def test_docling_uncertain_provenance_falls_back_to_native(self):
+        from types import SimpleNamespace
+        from skills.preprocessing.worker import text_pages
+        class Text:
+            text="Ambiguous"
+            prov=[SimpleNamespace(page_no=1),SimpleNamespace(page_no=2)]
+        class FakeDocument:
+            def iterate_items(self,**kwargs): yield Text(),0
+        self.assertEqual(text_pages(FakeDocument(),Text,{1,2}),{"1":"","2":""})
 
     def test_settings_api(self):
         detail=server.dispatch(self.root,{"action":"preprocessing_settings","skill":"documents","engine":"docling"})

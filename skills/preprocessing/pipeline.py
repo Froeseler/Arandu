@@ -1,4 +1,4 @@
-"""Configuração por especialista e interface do conversor estrutural local."""
+"""Configuração por especialista e interface do conversor textual local."""
 from dataclasses import dataclass, asdict
 from itertools import islice
 import json
@@ -12,7 +12,7 @@ from core.skill_storage import under
 
 BATCH_PAGES = 16
 MAX_PAGE_BYTES = 8 * 1024 * 1024
-REVISION = 1
+REVISION = 2
 
 @dataclass(frozen=True)
 class Settings:
@@ -75,12 +75,12 @@ def _convert(root, source, start, end):
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            timeout=900, check=True)
             if output.stat().st_size > (end-start+1)*MAX_PAGE_BYTES*6 + 4096:
-                raise ValueError("Saída estrutural excedeu a proteção por lote.")
+                raise ValueError("Saída textual excedeu a proteção por lote.")
             data = json.loads(output.read_text(encoding="utf-8"))
             if not isinstance(data, dict) or set(data) != {str(i) for i in range(start,end+1)}:
                 raise ValueError("Referências físicas inválidas na saída Docling.")
             if any(not isinstance(v,str) or "\x00" in v or len(v.encode("utf-8"))>MAX_PAGE_BYTES for v in data.values()):
-                raise ValueError("Texto estrutural inválido ou excessivo.")
+                raise ValueError("Texto extraído inválido ou excessivo.")
             return data
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
             raise RuntimeError(f"Docling falhou nas páginas {start}–{end}. Verifique ambiente/modelos locais ou use o modo leve.") from exc

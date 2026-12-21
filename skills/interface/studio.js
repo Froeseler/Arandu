@@ -52,12 +52,13 @@ async function refreshCatalog(){catalog=await api("catalog");renderCatalog();}
 function tab(name){for(const button of document.querySelectorAll(".tab")){const active=button.dataset.tab===name;button.classList.toggle("active",active);button.setAttribute("aria-selected",String(active));}for(const x of document.querySelectorAll(".tab-panel"))x.hidden=x.id!=="tab-"+name;}
 function renderDetail(data){
  current=data;const {skill,documents,index,memory,examples}=data;
+ $("chat-selected").hidden=skill.manual_only;
  $("detail-id").textContent=skill.id;$("detail-title").textContent=skill.title;$("detail-description").textContent=skill.description;$("doc-count").textContent=documents.length;
  $("index-state").textContent=({current:tr("Atualizado"),missing:tr("Não criado"),outdated:tr("Desatualizado"),needs_rebuild:tr("Recriar")})[index.index_state]||index.index_state;
  $("index-info").textContent=index.passages===null?tr("Recuperação lexical"):index.passages+tr(" fragmentos indexados");
  $("example-count").textContent=examples.length;const train=examples.filter(x=>x.split==="train").length;$("example-split").textContent=train+tr(" treino / ")+(examples.length-train)+tr(" validação");
  const pdfs=index.pdf_summary||[];
- $("pdf-info").textContent=pdfs.length?pdfs.reduce((n,p)=>n+p.pages,0)+tr(" páginas PDF · ")+pdfs.reduce((n,p)=>n+(p.ocr_pages||[]).length,0)+tr(" lidas por OCR · ")+pdfs.reduce((n,p)=>n+p.pages_without_text.length,0)+tr(" sem texto")+(pdfs.some(p=>p.structured_pages)?tr(" · páginas estruturadas: ")+pdfs.reduce((n,p)=>n+(p.structured_pages||[]).length,0):""):"";
+ $("pdf-info").textContent=pdfs.length?pdfs.reduce((n,p)=>n+p.pages,0)+tr(" páginas PDF · ")+pdfs.reduce((n,p)=>n+(p.ocr_pages||[]).length,0)+tr(" lidas por OCR · ")+pdfs.reduce((n,p)=>n+p.pages_without_text.length,0)+tr(" sem texto")+(pdfs.some(p=>p.docling_pages)?tr(" · páginas Docling: ")+pdfs.reduce((n,p)=>n+(p.docling_pages||[]).length,0):""):"";
  $("preprocessing-form").elements.engine.value=data.preprocessing.engine;
  $("ocr-form").elements.enabled.checked=data.ocr.enabled; $("ocr-form").elements.language.value=data.ocr.language;
  $("ocr-info").textContent=data.ocr.enabled?tr("OCR ativo: ")+data.ocr.language:tr("OCR desativado (configuração da skill)");
@@ -163,6 +164,7 @@ function showSources(parent,result){
  const group=el("div",undefined,"source-list");
  const failed=["invalid_citations","invalid_selection","insufficient"].includes(result.status);
  group.append(el("h4",failed?tr("Trechos recuperados para conferência"):tr("Trechos e referências")));
+ if(result.status==="grounded")group.append(el("p",tr("Síntese revisada por IA; a revisão não garante exatidão. Confira as fontes."),"chat-source"));
  if(result.status==="extractive")group.append(el("p",tr("Texto copiado do índice local. Confira a página original e o contexto, especialmente em protocolos e OCR."),"chat-source"));
  for(const source of result.sources){
   const details=el("details",undefined,"source-detail");
@@ -173,6 +175,10 @@ function showSources(parent,result){
  parent.append(group);
 }
 let chatHistory=[];
+$("chat-selected").onclick=()=>{if(!busy&&selected){const sid=selected;task(tr("Abrindo chat…"),async()=>{
+ await discardDraft();selected=null;view("chat",tr("Chat com especialistas"));
+ $("chat-skill").value=sid;$("chat-reset").click();clearFeedback();
+});}};
 $("nav-chat").onclick=()=>{if(!busy)task(tr("Abrindo chat…"),async()=>{await discardDraft();selected=null;view("chat",tr("Chat com especialistas"));clearFeedback();});};
 $("chat-reset").onclick=()=>{chatHistory=[];$("chat-history").replaceChildren();};
 $("chat-skill").onchange=()=>{$("chat-reset").click();};
