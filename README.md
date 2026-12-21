@@ -1,6 +1,6 @@
 # Arandu
 
-**v0.0.19 — Identificação automática de especialistas**
+**v0.0.20 — Recuperação e referências no chat**
 
 Ambiente local de inteligência artificial modular, com interface visual, recuperação de conhecimento (RAG) e treinamento de especialistas LoRA/QLoRA. O Arandu organiza cada especialista como uma **Super Skill**: instruções, conhecimento, memória, treinamento e adapter próprios, com modelos-base separados e reutilizáveis.
 
@@ -66,7 +66,7 @@ uv run python main.py rag ask "Qual o significado de RCP?" --skill primeiros-soc
 2. O Arandu importa por fluxo binário, calcula o hash SHA-256, extrai texto por página, identifica siglas e indexa fragmentos com referências físicas. O OCR é ativado por padrão para novos especialistas; páginas sem texto útil ou com imagem direta e pouco texto são candidatas.
 3. A importação pelo Studio prepara o índice SQLite FTS5 e o arquivo local `skills/<nome>/state/context.jsonl`. Cada registro JSONL traz texto, arquivo, página, linhas e método de extração. Esse arquivo é um snapshot de contexto, não um dataset supervisionado, e não é enviado inteiro ao LLM.
 4. Adicione mais documentos ao mesmo especialista ou crie especialistas diferentes.
-5. Abra **Chat com especialistas** e selecione Automático (padrão) ou um especialista específico. O chat compara evidências no acervo e contexto das perguntas anteriores; se a seleção for ambígua ou não houver evidência, não inventa resposta. Mostra o especialista e as referências. A consulta usa apenas os trechos relevantes, não o PDF completo.
+5. Abra **Chat com especialistas** e selecione Automático (padrão) ou um especialista específico. O chat compara evidências no acervo e contexto das perguntas anteriores; se a seleção for ambígua ou não houver evidência, não inventa resposta. Mostra o especialista e as referências. A consulta usa apenas os trechos relevantes, não o PDF completo. O buscador prioriza cobertura dos termos e tenta corrigir erros simples de digitação usando o vocabulário local, sem alterar a pergunta nem corrigir siglas. O modelo recebe duas tentativas no máximo se não citar IDs válidos; citações agrupadas explícitas são normalizadas. Se falhar, o chat mostra os trechos originais recuperados para conferência, sem publicar a resposta inválida. IDs válidos não comprovam que o texto gerado é factual.
 
 O novo limite de proteção é **2 GiB por PDF** (antes 32 MiB), 2 MiB por TXT/MD e até 2.000 documentos por especialista. Não há teto fixo cumulativo de páginas, páginas OCR, texto extraído, fragmentos ou tamanho total do acervo. Tamanho real depende do disco, RAM, complexidade e tempo. Mantemos proteções por página de 8 MiB de conteúdo/texto e 20 milhões de pixels para OCR, com redução adaptativa de resolução e timeout por página. A biblioteca PDF pode manter caches internos; não há isolamento rígido de memória nem garantia para PDF arbitrário. PDFs protegidos por senha ou corrompidos são rejeitados. A reconstrução publica o índice somente após sucesso e reaproveita extração/OCR de arquivos inalterados. Por segurança, os hashes são verificados a cada consulta; bibliotecas muito grandes podem ter latência. A indexação inicial longa precisa permanecer aberta; ainda não há retomada após interrupção.
 

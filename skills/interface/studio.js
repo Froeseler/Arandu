@@ -144,6 +144,20 @@ $("upload-form").onsubmit=e=>{e.preventDefault();const files=[...$("upload-file"
 $("reindex").onclick=()=>task("Indexando acervo…",async()=>{await indexAndContext(selected);renderDetail(await api("detail",{skill:selected}));feedback("Índice e arquivo de contexto atualizados.");});
 $("ocr-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));task("Salvando configuração de OCR…",async()=>{renderDetail(await api("ocr_settings",{skill:selected,enabled:fields.enabled==="on",language:fields.language}));feedback("Configuração salva. Atualize o índice para aplicar.");});};
 $("export-context").onclick=()=>task("Gerando contexto…",async()=>{const result=await api("context_export",{skill:selected});$("context-result").textContent=result.path+" · "+result.passages+" fragmentos";feedback("Arquivo de contexto gerado localmente.");});
+function showSources(parent,result){
+ if(!result.sources?.length)return;
+ const group=el("div",undefined,"source-list");
+ const failed=["invalid_citations","insufficient"].includes(result.status);
+ group.append(el("h4",failed?"Trechos recuperados para conferência":"Trechos e referências"));
+ if(result.status==="cited_unverified")group.append(el("p","IDs conferidos pelo Arandu; a correspondência factual ainda depende da leitura da fonte.","chat-source"));
+ for(const source of result.sources){
+  const details=el("details",undefined,"source-detail");
+  details.open=failed;
+  details.append(el("summary",source.id+" · "+source.source+(source.page?" · página "+source.page:"")+" · linhas "+source.first_line+"–"+source.last_line+(source.method==="ocr"?" · OCR":"")),el("pre",source.text||""));
+  group.append(details);
+ }
+ parent.append(group);
+}
 let chatHistory=[];
 $("nav-chat").onclick=()=>{if(!busy)task("Abrindo chat…",async()=>{await discardDraft();selected=null;view("chat","Chat com especialistas");clearFeedback();});};
 $("chat-reset").onclick=()=>{chatHistory=[];$("chat-history").replaceChildren();};
@@ -155,13 +169,13 @@ $("chat-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(n
  turn.append(el("strong","Você"),el("p",fields.prompt));
  const sid=result.routing?.selected||(fields.skill!=="auto"?fields.skill:null);
  turn.append(el("strong",sid?"Especialista: "+(catalog.skills.find(x=>x.id===sid)?.title||sid):"Arandu · sem especialista selecionado"),el("pre",result.answer));
- for(const source of result.sources||[])turn.append(el("p",source.id+" · "+source.source+(source.page?" · página "+source.page:"")+(source.method==="ocr"?" · OCR":""),"chat-source"));
+ showSources(turn,result);
  $("chat-history").append(turn);chatHistory=(chatHistory.concat(fields.prompt.slice(-2048))).slice(-4);e.target.elements.prompt.value="";feedback("Consulta concluída.");
  });};
 $("example-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));task("Salvando exemplo…",async()=>{renderDetail(await api("example_add",{skill:selected,...fields}));e.target.reset();feedback("Exemplo salvo localmente.");});};
 $("export-dataset").onclick=()=>task("Exportando snapshot…",async()=>{const result=await api("dataset_export",{skill:selected});$("export-result").textContent="Arquivos gerados em: "+result.directory;feedback("Dataset exportado. Nenhum treinamento executado.");});
 $("memory-toggle").onclick=()=>task("Alterando memória…",async()=>{await api("memory",{skill:selected,enabled:!current.memory.enabled});renderDetail(await api("detail",{skill:selected}));feedback("Preferência de memória atualizada.");});
-$("test-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));task("Executando consulta local…",async()=>{$("test-result").hidden=true;const result=await api("test",{skill:selected,...fields});$("test-answer").textContent=result.answer;$("test-status").textContent=result.status;$("test-sources").replaceChildren();for(const source of result.sources||[]){const row=el("div",undefined,"item");row.append(el("div",source.id+" · "+source.source+(source.page?" · página "+source.page:"")+" · linhas "+source.first_line+"–"+source.last_line));$("test-sources").append(row);}$("test-result").hidden=false;feedback("Consulta concluída.");});};
+$("test-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));task("Executando consulta local…",async()=>{$("test-result").hidden=true;const result=await api("test",{skill:selected,...fields});$("test-answer").textContent=result.answer;$("test-status").textContent=result.status;$("test-sources").replaceChildren();showSources($("test-sources"),result);$("test-result").hidden=false;feedback("Consulta concluída.");});};
 let trainerPolling=false, trainerKnown=null, trainerHardware=null;
 function trainerCard(title,main,sub){const d=el("div");d.append(el("small",title),el("strong",main),el("small",sub));return d;}
 function renderHardware(data){

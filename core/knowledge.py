@@ -251,6 +251,32 @@ def pdf_diagnostics(root: Path, skill: str) -> list[dict]:
     metadata = _metadata(index)
     return metadata["pdf_summary"] if metadata else []
 
+def _one_edit(a,b):
+    """Uma inserção, remoção ou substituição; não une termos ambíguos."""
+    if a==b or abs(len(a)-len(b))>1: return False
+    if len(a)>len(b): a,b=b,a
+    if len(a)==len(b): return sum(x!=y for x,y in zip(a,b))==1
+    i=0
+    while i<len(a) and a[i]==b[i]: i+=1
+    return a[i:]==b[i+1:]
+
+def _correct_terms(db,query,terms):
+    # Vocabulário FTS local; nenhuma alteração no índice persistente nem dicionário externo.
+    db.execute("CREATE VIRTUAL TABLE temp.query_vocab USING fts5vocab(main,passages,'row')")
+    protected={a.lower() for a in ACRONYM_RE.findall(query)}
+    corrected=[]
+    for term in terms:
+        if len(term)<5 or len(term)>40 or not term.isalpha() or term in protected:
+            corrected.append(term);continue
+        if db.execute("SELECT 1 FROM query_vocab WHERE term=?",(term,)).fetchone():
+            corrected.append(term);continue
+        # Busca restrita ao prefixo para custo previsível e menos falsos positivos.
+        candidates=db.execute("SELECT term FROM query_vocab WHERE term>=? AND term<? AND length(term) BETWEEN ? AND ? LIMIT 257",
+                              (term[:2],term[:2]+chr(0x10ffff),len(term)-1,len(term)+1)).fetchall()
+        matches=[r[0] for r in candidates if _one_edit(term,r[0])]
+        corrected.append(matches[0] if len(candidates)<=256 and len(matches)==1 else term)
+    return sorted(set(corrected))
+
 def retrieve(root: Path, skill: str, query: str, limit: int = 4) -> list[Passage]:
     if not query.strip() or len(query) > 32768 or not 1 <= limit <= 6:
         raise ValueError("Consulta ou limite de trechos inválido")
@@ -259,16 +285,22 @@ def retrieve(root: Path, skill: str, query: str, limit: int = 4) -> list[Passage
     terms = sorted(set(t for t in tokens(query) if t not in STOP and len(t) >= 2))[:32]
     if not terms:
         return []
-    # Termos normalizados e entre aspas, sem interpretar a consulta como sintaxe FTS.
-    match = " OR ".join('"' + t + '"' for t in terms)
     db = None
     try:
         db = sqlite3.connect(index.resolve().as_uri() + "?mode=ro", uri=True)
-        db.execute("PRAGMA query_only = ON")
         if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
             raise ValueError("Índice incompatível. Reexecute rag index.")
-        rows = db.execute("SELECT source, first_line, last_line, body, page, method FROM passages WHERE passages MATCH ? ORDER BY bm25(passages), rowid LIMIT ?", (match, limit)).fetchall()
-        return [Passage(str(a), int(b), int(c), str(d), int(e) if e is not None else None, str(f)) for a,b,c,d,e,f in rows]
+        terms=_correct_terms(db,query,terms)
+        db.execute("PRAGMA query_only = ON")
+        quoted=['"'+t+'"' for t in terms]
+        select="SELECT rowid,source,first_line,last_line,body,page,method FROM passages WHERE passages MATCH ? ORDER BY bm25(passages),rowid LIMIT ?"
+        # Garante entrada de trechos com todos os termos antes da recuperação ampla.
+        exact=db.execute(select,(" AND ".join(quoted),limit)).fetchall() if len(terms)>1 else []
+        broad=db.execute(select,(" OR ".join(quoted),max(48,limit*8))).fetchall()
+        pool={row[0]:row for row in exact+broad}
+        words=set(terms)
+        ranked=sorted(pool.values(),key=lambda row:-len(words.intersection(tokens(row[4]))))[:limit]
+        return [Passage(str(a),int(b),int(c),str(d),int(e) if e is not None else None,str(f)) for _,a,b,c,d,e,f in ranked]
     except sqlite3.Error as exc:
         raise RuntimeError("Não foi possível consultar o índice local. Reexecute rag index.") from exc
     finally:
