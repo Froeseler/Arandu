@@ -8,6 +8,8 @@ from .security import authorize
 from .remote import PROVIDERS
 from .contextual import select_base, choose_definition
 from . import hybrid, memory
+from skills.training import qa
+from skills.preprocessing import references
 
 @dataclass(frozen=True)
 class RagResult:
@@ -25,14 +27,14 @@ def sources_for(passages: list[Passage]) -> list[dict]:
 def _definition_source(definition, source_id):
     return {"id": source_id, "source": definition["source"], "page": definition["page"],
             "first_line": definition["first_line"], "last_line": definition["last_line"],
-            "text": definition["excerpt"], "method": definition["method"]}
+            "text": definition["excerpt"], "method": definition["method"], "section":definition.get("section","")}
 
 def direct_definition(root, skill_id, acronym, context=''):
     glossary = lookup_terms(root, skill_id, [acronym])
     data = glossary[acronym]
     if data["status"] == "unknown":
         return RagResult(f"Não encontrei definição explícita de {acronym} no acervo local. Não vou inferir seu significado.", "undefined_acronym", [], glossary)
-    sources = [_definition_source(d, f"F{i}") for i, d in enumerate(data["definitions"], 1)]
+    sources = references.enrich(root,skill_id,[_definition_source(d, f"F{i}") for i, d in enumerate(data["definitions"], 1)])
     lines = [f'{acronym} — {d["expansion"]} [F{i}]' for i, d in enumerate(data["definitions"], 1)]
     if data["status"] == "conflict":
         selected = choose_definition(root, skill_id, data, context, acronym)
@@ -214,6 +216,14 @@ def answer(app, prompt: str, model_id: str, skill_id: str, root, limit: int = 4,
             related = retrieve(root, skill_id, context, limit)
             pool = dict.fromkeys(passages + [p for p in related if not current or current & terms(p.text)])
             passages = sorted(pool, key=lambda p: -coverage(current, prior, p.text))[:limit]
+    reviewed=qa.match(root,skill_id,prompt) if not overview else None
+    if reviewed:
+        p=reviewed["passage"]
+        passages=list(dict.fromkeys([p]+passages))[:limit]
+        metadata["reviewed_question_match"]=True
+        if reviewed["exact"] and not context and not remote and model_id!="demo" and (model_id=="auto" or model_id in app.models):
+            cited=references.enrich(root,skill_id,sources_for([p]))
+            return RagResult(reviewed["answer"]+"\n\nReferências: [F1]","reviewed_qa",cited,retrieval={**metadata,"destination":"local","answer_mode":"human_reviewed"})
     if not passages:
         return RagResult("Nenhum trecho correspondente foi encontrado. Adicione arquivos TXT/Markdown/PDF à biblioteca local. Consulte rag status para identificar páginas sem texto.", "no_evidence", [], retrieval=metadata)
     if not overview:
@@ -222,6 +232,7 @@ def answer(app, prompt: str, model_id: str, skill_id: str, root, limit: int = 4,
         metadata["adjacent_context"]=len(passages)-primary_count
     sources = sources_for(passages)
     glossary,context_glossary,glossary_lines=glossary_view(root,skill_id,prompt,sources,passages)
+    references.enrich(root,skill_id,sources)
     allowed={s["id"]:s for s in sources}
     plan = app.plan(prompt, model_id, skill_id,allow_remote=allow_remote)
     model, skill = app.models[plan.model_id], app.skills[plan.skill_id]
@@ -241,6 +252,7 @@ Comece pela resposta objetiva à pergunta; depois explique o contexto necessári
 Quando houver vários pontos, agrupe por assunto em parágrafos curtos ou listas.
 Para regras/procedimentos, só descreva a sequência, condições, restrições e exceções se estiverem explícitas nos trechos.
 Os trechos adjacentes ajudam a recuperar a continuidade; não misture regras de assuntos diferentes.
+Use os títulos de seção para distinguir os assuntos; não atribua uma regra de um capítulo a outro.
 Não repita frases nem liste conteúdo que não responda à pergunta. Indique lacunas relevantes.
 Retorne exclusivamente JSON: {"answer":"texto da resposta","sources":["F1","F2"]}.
 Para evidência insuficiente: {"answer":"","sources":[]}.
@@ -255,6 +267,9 @@ Para evidência insuficiente: {"answer":"","sources":[]}.
             "glossario":context_glossary}
     if not remote:
         fields.update(memoria=recalled,orientacoes_especialista=skill.instructions)
+        if reviewed:
+            fields["par_revisado"]={"question":reviewed["question"],"answer":reviewed["answer"]}
+            instructions+="\nO par revisado é apenas uma sugestão de formulação: use-o somente se responder exatamente ao pedido e for sustentado pelas fontes."
     evidence = json.dumps(fields,ensure_ascii=False)
     metadata["destination"]=model.backend if remote else "local"
     memory_ids=[entry["id"] for entry in recalled]

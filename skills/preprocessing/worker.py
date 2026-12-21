@@ -19,7 +19,14 @@ def text_pages(document, text_type, expected):
         if len(refs)!=1:
             uncertain.update(refs)
             continue
-        pages[next(iter(refs))].append(item.text)
+        label=getattr(item,"label",None)
+        label=getattr(label,"value",label)
+        text=item.text
+        if label in ("section_header","title") and "\n" not in text.strip():
+            level=getattr(item,"level",1)
+            if type(level) is not int: level=1
+            text="#"*max(1,min(level,6))+" "+text.strip()
+        pages[next(iter(refs))].append(text)
     return {str(page): "" if page in uncertain else "\n\n".join(pages[page])
             for page in sorted(expected)}
 

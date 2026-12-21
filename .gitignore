@@ -52,3 +52,6 @@ skills/preprocessing/*
 !skills/preprocessing/chunking.py
 !skills/preprocessing/worker.py
 !skills/preprocessing/requirements.txt
+
+!skills/preprocessing/references.py
+!skills/training/qa.py

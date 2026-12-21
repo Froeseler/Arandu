@@ -1,6 +1,6 @@
 # Arandu
 
-**v0.0.24 — Treinamento guiado, organização do material e APIs opcionais**
+**v0.0.25 — Capítulos, referências e perguntas revisadas**
 
 Ambiente local de inteligência artificial modular, com interface visual, recuperação de conhecimento (RAG) e treinamento de especialistas LoRA/QLoRA. O Arandu organiza cada especialista como uma **Super Skill**: instruções, conhecimento, memória, treinamento e adapter próprios, com modelos-base separados e reutilizáveis.
 
@@ -141,6 +141,17 @@ Na aba treinamento do Studio:
 A busca documental acrescenta até dois fragmentos adjacentes do mesmo documento aos melhores resultados (sem atravessar lacunas de página), quando há espaço no limite de contexto. A síntese deve responder diretamente, organizar o contexto, separar condições/exceções e manter referências. O relatório é diagnóstico, não uma garantia de correção semântica ou de OCR.
 
 O carregamento persistente de adapters no orquestrador ainda não está implementado. Treinamento real e compatibilidade da GPU precisam ser validados no hardware do operador.
+
+## Organização por capítulos e perguntas e respostas
+
+Na nova aba **Perguntas e respostas**, carregue a estrutura documental. O Arandu mantém títulos explícitos, capítulos, seções numeradas, artigos e hierarquia Markdown; o Docling opcional preserva marcadores de títulos detectados. A hierarquia heurística permanece entre páginas do mesmo arquivo, sem cruzar arquivos. Trechos sem título ficam identificados como tal; títulos podem ser reconhecidos incorretamente, especialmente em OCR, sumários e listas. O documento original nunca é modificado.
+
+1. Escolha uma seção, visualize seus fragmentos e selecione a fonte de uma pergunta.
+2. Escreva pergunta/resposta ou gere uma sugestão com o Ollama local. A IA propõe um par por fragmento e revisa sua fidelidade em outra chamada. Confira e edite antes de aprovar.
+3. Aprove para treino e busca, ou para validação (excluída da busca). Cada par guarda fingerprint, arquivo, seção, página física do PDF, linhas do texto extraído, método e evidência. Pares antigos são ignorados na busca depois de mudanças no índice. Uma pergunta de treino exatamente igual pode usar a resposta humana revisada diretamente; correspondências lexicais próximas apenas ajudam a localizar o fragmento e orientar a síntese local, sem substituir a evidência original. A revisão humana é indispensável; os pares podem ser removidos.
+4. Em Referência bibliográfica, confirme os metadados do original (autor, autor de citação, título, edição, local, editora, ano). O formato básico é inspirado nas práticas das NBR 6023, 10520 e 6024. Não certifica conformidade ABNT para todos os tipos documentais. Sem metadados confirmados, cite arquivo, seção, página física e linhas; sem inventar autoria, data ou página impressa. Se o PDF mudar, a referência antiga não é usada. O JSONL de contexto também preserva seção e referência disponível.
+
+A v0.0.25 altera o esquema e o fingerprint do índice; após atualizar, reindexe o acervo, regenere context.jsonl e os embeddings opcionais. Os documentos e exemplos anteriores permanecem intactos. Sugestões vinculadas a fingerprints antigos precisam de nova revisão antes de exportar novo dataset.
 
 ## Integração com agentes locais
 

@@ -18,7 +18,7 @@ MAX_FILES = 2000
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_PDF_BYTES = 2 * 1024 * 1024 * 1024
 CHUNK_CHARS = chunking.CHUNK_CHARS
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 STOP = set("a o as os de da do das dos em e com por para que qual quais como um uma se no na nos nas ao aos sobre me explique fale analise informe significado".split())
 
 @dataclass(frozen=True)
@@ -29,6 +29,7 @@ class Passage:
     text: str
     page: int | None = None
     method: str = "text"
+    section: str = ""
 
 from .skill_storage import under as _under, paths as knowledge_paths
 
@@ -79,7 +80,7 @@ def scan(root: Path, skill: str) -> tuple[list[Document], str]:
             if "\x00" in text:
                 raise ValueError("Arquivo de texto contém dados binários.")
         documents.append(Document(path.relative_to(source_dir).as_posix(), digest, path, is_pdf))
-    manifest = json.dumps([asdict(ocr.settings(root, skill)), pipeline.fingerprint(root, skill), [(d.source, d.digest) for d in documents]], ensure_ascii=True, separators=(",", ":"))
+    manifest = json.dumps([SCHEMA_VERSION, asdict(ocr.settings(root, skill)), pipeline.fingerprint(root, skill), [(d.source, d.digest) for d in documents]], ensure_ascii=True, separators=(",", ":"))
     fingerprint = hashlib.sha256(manifest.encode()).hexdigest()
     return documents, fingerprint
 
@@ -120,7 +121,7 @@ def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerpri
             old.execute("PRAGMA query_only=ON")
         with closing(sqlite3.connect(temporary)) as db, db:
             db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-            db.execute("CREATE VIRTUAL TABLE passages USING fts5(source UNINDEXED, first_line UNINDEXED, last_line UNINDEXED, page UNINDEXED, method UNINDEXED, body, tokenize='unicode61 remove_diacritics 2')")
+            db.execute("CREATE VIRTUAL TABLE passages USING fts5(source UNINDEXED, first_line UNINDEXED, last_line UNINDEXED, page UNINDEXED, method UNINDEXED, body, section, tokenize='unicode61 remove_diacritics 2')")
             db.execute("CREATE TABLE index_meta(id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, files INTEGER NOT NULL, passages INTEGER NOT NULL, pdf_summary TEXT NOT NULL, definitions INTEGER NOT NULL)")
             db.execute("CREATE TABLE terminology(acronym TEXT NOT NULL, expansion TEXT NOT NULL, normalized TEXT NOT NULL, source TEXT NOT NULL, page INTEGER, first_line INTEGER NOT NULL, last_line INTEGER NOT NULL, excerpt TEXT NOT NULL, method TEXT NOT NULL)")
             db.execute("CREATE INDEX terminology_acronym ON terminology(acronym, normalized)")
@@ -133,7 +134,7 @@ def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerpri
                 saved = old.execute("SELECT summary, first_row, last_row, definitions FROM documents WHERE source=? AND digest=? AND config=?", (document.source,document.digest,config_key)).fetchone() if old else None
                 if saved:
                     summary, low, high, definitions = saved
-                    db.executemany("INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?)", old.execute("SELECT source,first_line,last_line,page,method,body FROM passages WHERE rowid BETWEEN ? AND ? ORDER BY rowid",(low,high)))
+                    db.executemany("INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?, ?)", old.execute("SELECT source,first_line,last_line,page,method,body,section FROM passages WHERE rowid BETWEEN ? AND ? ORDER BY rowid",(low,high)))
                     db.executemany("INSERT INTO terminology VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", old.execute("SELECT * FROM terminology WHERE source=? ORDER BY rowid",(document.source,)))
                     count += max(0,high-low+1)
                     definition_count += definitions
@@ -148,6 +149,7 @@ def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerpri
                         summary["docling_pages"] = []
                     if summary is not None and config.enabled:
                         summary["ocr_pages"] = []
+                    structure=chunking.Structure()
                     with ExitStack() as stack:
                         renderer=None
                         for record in pages:
@@ -177,10 +179,11 @@ def _write_snapshot(root: Path, skill: str, documents: list[Document], fingerpri
                                 definition_count += 1
                                 db.execute("INSERT INTO terminology VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                            (definition.acronym, definition.expansion, normalize(definition.expansion), document.source, page, definition.first_line, definition.last_line, definition.excerpt, method))
-                            for passage in chunk_text(document.source, text, page, method):
+                            for first_line,last_line,body,section in structure.spans(text):
+                                passage=Passage(document.source,first_line,last_line,body,page,method,section)
                                 count += 1
-                                db.execute("INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?)",
-                                           (passage.source, passage.first_line, passage.last_line, passage.page, passage.method, passage.text))
+                                db.execute("INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                           (passage.source, passage.first_line, passage.last_line, passage.page, passage.method, passage.text, passage.section))
                 if file_digest(document.path) != document.digest:
                     raise ValueError("Documento alterado durante a indexação; tente novamente.")
                 if summary is not None:
@@ -277,14 +280,14 @@ def retrieve(root: Path, skill: str, query: str, limit: int = 4) -> list[Passage
         terms=_correct_terms(db,query,terms)
         db.execute("PRAGMA query_only = ON")
         quoted=['"'+t+'"' for t in terms]
-        select="SELECT rowid,source,first_line,last_line,body,page,method FROM passages WHERE passages MATCH ? ORDER BY bm25(passages),rowid LIMIT ?"
+        select="SELECT rowid,source,first_line,last_line,body,page,method,section FROM passages WHERE passages MATCH ? ORDER BY bm25(passages),rowid LIMIT ?"
         # Garante entrada de trechos com todos os termos antes da recuperação ampla.
         exact=db.execute(select,(" AND ".join(quoted),limit)).fetchall() if len(terms)>1 else []
         broad=db.execute(select,(" OR ".join(quoted),max(48,limit*8))).fetchall()
         pool={row[0]:row for row in exact+broad}
         words=set(terms)
-        ranked=sorted(pool.values(),key=lambda row:-len(words.intersection(tokens(row[4]))))[:limit]
-        return [Passage(str(a),int(b),int(c),str(d),int(e) if e is not None else None,str(f)) for _,a,b,c,d,e,f in ranked]
+        ranked=sorted(pool.values(),key=lambda row:-len(words.intersection(tokens(row[4]+" "+row[7]))))[:limit]
+        return [Passage(str(a),int(b),int(c),str(d),int(e) if e is not None else None,str(f),str(g)) for _,a,b,c,d,e,f,g in ranked]
     except sqlite3.Error as exc:
         raise RuntimeError("Não foi possível consultar o índice local. Reexecute rag index.") from exc
     finally:
@@ -310,12 +313,13 @@ def add_adjacent_context(root, skill, passages, maximum=6):
             if not match: continue
             for rowid in (match[0]-1,match[0]+1):
                 if not bounds[0]<=rowid<=bounds[1]: continue
-                row=db.execute("SELECT source,first_line,last_line,body,page,method FROM passages WHERE rowid=?",(rowid,)).fetchone()
+                row=db.execute("SELECT source,first_line,last_line,body,page,method,section FROM passages WHERE rowid=?",(rowid,)).fetchone()
                 if not row or row[0]!=hit.source: continue
-                a,b,c,d,e,f=row
+                a,b,c,d,e,f,g=row
                 page=int(e) if e is not None else None
+                if str(g)!=hit.section: continue
                 if (page is None)!=(hit.page is None) or (page is not None and abs(page-hit.page)>1): continue
-                candidate=Passage(str(a),int(b),int(c),str(d),page,str(f))
+                candidate=Passage(str(a),int(b),int(c),str(d),page,str(f),str(g))
                 if candidate not in result:
                     result.append(candidate)
                 if len(result)>=maximum: return result
@@ -353,10 +357,10 @@ def overview_passages(root: Path, skill: str, limit: int = 4) -> list[Passage]:
             return []
         size=min(limit,count)
         ids=[1] if size==1 else [1+i*(count-1)//(size-1) for i in range(size)]
-        rows=db.execute("SELECT source,first_line,last_line,body,page,method FROM passages WHERE rowid IN ("+
+        rows=db.execute("SELECT source,first_line,last_line,body,page,method,section FROM passages WHERE rowid IN ("+
                         ",".join("?" for _ in ids)+") ORDER BY rowid",ids)
-        return [Passage(str(a),int(b),int(c),str(d),int(e) if e is not None else None,str(f))
-                for a,b,c,d,e,f in rows]
+        return [Passage(str(a),int(b),int(c),str(d),int(e) if e is not None else None,str(f),str(g))
+                for a,b,c,d,e,f,g in rows]
 
 
 def lookup_terms(root: Path, skill: str, acronyms: list[str], *, refresh: bool = True) -> dict:
@@ -384,9 +388,44 @@ def lookup_terms(root: Path, skill: str, acronyms: list[str], *, refresh: bool =
                     "distinct_meanings": count, "truncated": count > len(rows),
                     "definitions": [
                         {"expansion": a, "source": b, "page": c, "first_line": d,
-                         "last_line": e, "excerpt": f, "method": g} for a,b,c,d,e,f,g in rows
+                         "last_line": e, "excerpt": f, "method": g, "section": section_at(db,b,c,d)} for a,b,c,d,e,f,g in rows
                     ],
                 }
     except sqlite3.Error as exc:
         raise RuntimeError("Não foi possível consultar o glossário local.") from exc
     return results
+
+
+def section_at(db,source,page,line):
+    row=db.execute("SELECT section FROM passages WHERE source=? AND page IS ? AND first_line<=? AND last_line>=? ORDER BY rowid LIMIT 1",(source,page,line,line)).fetchone()
+    return row[0] if row else ""
+
+def sections(root,skill,offset=0):
+    if type(offset) is not int or offset<0: raise ValueError("Página de seções inválida.")
+    ensure_index(root,skill)
+    _,index=knowledge_paths(root,skill)
+    with closing(sqlite3.connect(index.as_uri()+"?mode=ro",uri=True)) as db:
+        rows=db.execute("""SELECT source,section,min(page),max(page),count(*),min(rowid)
+            FROM passages GROUP BY source,section ORDER BY min(rowid) LIMIT 101 OFFSET ?""",(offset,)).fetchall()
+        return {"sections":[dict(zip(("source","section","first_page","last_page","fragments","rowid"),row)) for row in rows[:100]],"next":offset+100 if len(rows)>100 else None}
+
+def section_fragments(root,skill,source,section,offset=0):
+    if type(offset) is not int or offset<0: raise ValueError("Página de fragmentos inválida.")
+    ensure_index(root,skill)
+    _,index=knowledge_paths(root,skill)
+    with closing(sqlite3.connect(index.as_uri()+"?mode=ro",uri=True)) as db:
+        fp=db.execute("SELECT fingerprint FROM index_meta WHERE id=1").fetchone()[0]
+        rows=db.execute("""SELECT rowid,source,first_line,last_line,body,page,method,section FROM passages
+            WHERE source=? AND section=? ORDER BY rowid LIMIT 21 OFFSET ?""",(source,section,offset)).fetchall()
+        return {"fingerprint":fp,"fragments":[{"rowid":r[0],**asdict(Passage(*r[1:]))} for r in rows[:20]],"next":offset+20 if len(rows)>20 else None}
+
+def passage_by_id(root,skill,rowid,fingerprint):
+    if type(rowid) is not int or rowid<1: raise ValueError("Fragmento inválido.")
+    ensure_index(root,skill)
+    _,index=knowledge_paths(root,skill)
+    with closing(sqlite3.connect(index.as_uri()+"?mode=ro",uri=True)) as db:
+        if db.execute("SELECT fingerprint FROM index_meta WHERE id=1").fetchone()[0]!=fingerprint:
+            raise ValueError("Material alterado; atualize a seleção.")
+        row=db.execute("SELECT source,first_line,last_line,body,page,method,section FROM passages WHERE rowid=?",(rowid,)).fetchone()
+        if not row: raise ValueError("Fragmento inexistente.")
+        return Passage(*row)
