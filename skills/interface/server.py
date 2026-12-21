@@ -14,8 +14,8 @@ import threading
 import webbrowser
 
 from core import __version__, knowledge, memory, rag, skill_manager, ocr
-from skills.training import trainer, dataset
-from skills.preprocessing import pipeline
+from skills.training import trainer, dataset, qa
+from skills.preprocessing import pipeline, references
 from core.remote import PROVIDERS, status as remote_status
 from . import profile
 from core.catalog import load_skills, load_models
@@ -107,8 +107,12 @@ def export_context(root,sid):
     fd,tmp=tempfile.mkstemp(prefix=".context-",dir=index.parent)
     try:
         with os.fdopen(fd,"w",encoding="utf-8") as out, closing(sqlite3.connect(index.resolve().as_uri()+"?mode=ro",uri=True)) as db:
-            for source,page,method,first,last,body in db.execute("SELECT source,page,method,first_line,last_line,body FROM passages ORDER BY rowid"):
-                out.write(json.dumps({"specialist":sid,"source":source,"page":page,"method":method,"first_line":first,"last_line":last,"text":body},ensure_ascii=False)+"\n")
+            bibliography={}
+            for source,page,method,first,last,body,section in db.execute("SELECT source,page,method,first_line,last_line,body,section FROM passages ORDER BY rowid"):
+                if source not in bibliography:
+                    enriched=references.enrich(root,sid,[{"source":source}])[0]
+                    bibliography[source]={k:v for k,v in enriched.items() if k!="source"}
+                out.write(json.dumps({"specialist":sid,"source":source,"page":page,"method":method,"first_line":first,"last_line":last,"section":section,"text":body,**bibliography[source]},ensure_ascii=False)+"\n")
         os.replace(tmp,target)
     finally:
         Path(tmp).unlink(missing_ok=True)
@@ -188,6 +192,12 @@ def dispatch(root,data,*,documents=()):
     if action=="index": return knowledge.rebuild(root,sid)
     if action=="context_export": return export_context(root,sid)
     if action=="material_report": return knowledge.material_report(root,sid)
+    if action=="sections": return knowledge.sections(root,sid,data.get("offset",0))
+    if action=="section_fragments": return knowledge.section_fragments(root,sid,_text(data.get("source"),4096),data.get("section",""),data.get("offset",0))
+    if action=="reference_get": return references.read(root,sid,_text(data.get("source"),4096))
+    if action=="reference_save": return references.save(root,sid,_text(data.get("source"),4096),data)
+    if action=="qa_generate": return qa.generate(Orchestrator(root),root,sid,data)
+    if action=="qa_accept": qa.accept(root,sid,data); return detail(root,sid)
     if action=="preprocessing_settings":
         pipeline.configure(root,sid,data.get("engine"))
         return detail(root,sid)

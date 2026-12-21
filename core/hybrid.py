@@ -73,7 +73,7 @@ def build(app, root, skill):
             db.execute("CREATE TABLE meta(version INTEGER, fingerprint TEXT, model TEXT, digest TEXT, dim INTEGER, count INTEGER)")
             db.execute("CREATE TABLE vectors(position INTEGER PRIMARY KEY, vector BLOB NOT NULL)")
             with closing(sqlite3.connect(index.resolve().as_uri()+"?mode=ro",uri=True)) as source:
-                cursor=source.execute("SELECT rowid,body FROM passages ORDER BY rowid")
+                cursor=source.execute("SELECT rowid,section || char(10) || body FROM passages ORDER BY rowid")
                 seen=0
                 while batch:=cursor.fetchmany(BATCH):
                     vectors=_embed(backend,model,[row[1] for row in batch],"2m" if seen+len(batch)<count else "0s")
@@ -141,7 +141,7 @@ def _semantic(app, root, skill, prompt, context, limit):
             return [], "stale_index"
         hits=[]
         for score,position in sorted(top,reverse=True):
-            row=source.execute("SELECT source,first_line,last_line,body,page,method FROM passages WHERE rowid=?",(-position+1,)).fetchone()
+            row=source.execute("SELECT source,first_line,last_line,body,page,method,section FROM passages WHERE rowid=?",(-position+1,)).fetchone()
             if row is None: return [], "stale_index"
             hits.append((Passage(*row),score))
     return hits, "current"

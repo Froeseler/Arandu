@@ -12,7 +12,7 @@ from core.skill_storage import under
 
 BATCH_PAGES = 16
 MAX_PAGE_BYTES = 8 * 1024 * 1024
-REVISION = 2
+REVISION = 3
 
 @dataclass(frozen=True)
 class Settings:

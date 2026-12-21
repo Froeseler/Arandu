@@ -21,6 +21,9 @@ def select_base(app, root, prompt, context, limit):
         if skill.permissions or skill.manual_only or not knowledge_paths(root, skill_id)[0].is_dir():
             continue
         passages = retrieve(root, skill_id, prompt, limit)
+        from skills.training.qa import match
+        reviewed=match(root,skill_id,prompt)
+        if reviewed: passages=list(dict.fromkeys([reviewed["passage"]]+passages))[:limit]
         related = retrieve(root, skill_id, context, limit) if prior else []
         # Uma pergunta com entidade explícita precisa de evidência sobre ela.
         if not passages and current:
@@ -37,6 +40,7 @@ def select_base(app, root, prompt, context, limit):
             entry = lookup_terms(root, skill_id, [acronym], refresh=False)[acronym]
             if entry["status"] != "unknown":
                 score += 1
+        if reviewed: score=max(score,3*len(current)) + (2 if reviewed["exact"] else 1)
         if score:
             candidates.append({"skill_id": skill_id, "score": score})
     candidates.sort(key=lambda c: (-c["score"], c["skill_id"]))
