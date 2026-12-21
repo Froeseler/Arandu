@@ -270,14 +270,18 @@ $("reference-form").onsubmit=e=>{e.preventDefault();const f=Object.fromEntries(n
 function showSources(parent,result){
  if(!result.sources?.length)return;
  const group=el("div",undefined,"source-list");
- const failed=["invalid_citations","invalid_selection","insufficient"].includes(result.status);
+ const failed=["invalid_citations","invalid_selection","insufficient","extractive"].includes(result.status);
  group.append(el("h4",failed?tr("Trechos recuperados para conferência"):tr("Trechos e referências")));
+ if(result.retrieval?.recovery_attempted){
+  const message=result.retrieval.recovery_succeeded?tr("Segunda rodada concluída: resposta revisada."):tr("Segunda rodada concluída: evidência não confirmada.");
+  group.append(el("p",message+" · "+(result.retrieval.recovery_new_passages||0)+tr(" novos fragmentos"),"chat-source"));
+ }
  if(result.status==="reviewed_qa")group.append(el("p",tr("Resposta de um par revisado pelo operador; confira o original."),"chat-source"));
  if(result.status==="grounded")group.append(el("p",tr("Síntese revisada por IA; a revisão não garante exatidão. Confira as fontes."),"chat-source"));
- if(result.status==="extractive")group.append(el("p",tr("Texto copiado do índice local. Confira a página original e o contexto, especialmente em protocolos e OCR."),"chat-source"));
+ if(failed)group.append(el("p",tr("Trechos não confirmados como resposta. Abra somente para conferir a fonte e a seção original."),"chat-source"));
  for(const source of result.sources){
   const details=el("details",undefined,"source-detail");
-  details.open=failed;
+  details.open=false;
   details.append(el("summary",source.id+" · "+(source.citation?source.citation+" · ":"")+source.source+(source.section?" · "+source.section:"")+(source.page?tr(" · página ")+source.page:"")+tr(" · linhas ")+source.first_line+"–"+source.last_line+(source.method==="ocr"?" · OCR":source.method==="docling"?" · Docling":"")),el("pre",source.text||""));
   if(source.section)details.append(el("p",tr("Seção: ")+source.section));
   if(source.bibliography)details.append(el("p",source.bibliography+(source.bibliography_complete?"":tr(" (metadados incompletos)"))));
@@ -300,7 +304,7 @@ $("chat-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(n
  const context=chatHistory.join("\n").slice(-8192);
  const remote=catalog.models.find(m=>m.id===fields.model)?.remote;
  if(remote&&fields.skill==="auto")throw new Error(tr("Escolha um especialista específico para usar API externa."));
- if(remote&&!confirm(tr("Autoriza enviar a pergunta, histórico e trechos deste especialista para a API externa selecionada? Pode haver cobrança. Não envie dados sensíveis.")))return;
+ if(remote&&!confirm(tr("Autoriza enviar a pergunta, histórico e trechos deste especialista para a API externa selecionada? A segunda rodada pode fazer chamadas adicionais e gerar cobrança. Não envie dados sensíveis.")))return;
  const result=await api("chat",{...fields,context,allow_remote:!!remote});
  const turn=el("div",undefined,"chat-turn");
  turn.append(el("strong",tr("Você")),el("p",fields.prompt));

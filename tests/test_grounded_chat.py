@@ -38,7 +38,7 @@ class GroundedChatTests(unittest.TestCase):
         result=self.ask()
         self.assertEqual(result.status,"extractive")
         self.assertNotIn("90 conectores",result.answer)
-        self.backend.generate.assert_called_once()
+        self.assertEqual(self.backend.generate.call_count,3)
         self.assertEqual(result.retrieval["verification"],"local_checks")
 
     def test_wrong_acronym_rejected(self):
@@ -46,19 +46,20 @@ class GroundedChatTests(unittest.TestCase):
         result=self.ask()
         self.assertEqual(result.status,"extractive")
         self.assertNotIn("Associação Brasileira",result.answer)
-        self.backend.generate.assert_called_once()
+        self.assertEqual(self.backend.generate.call_count,3)
 
     def test_false_verifier_never_publishes_draft(self):
-        self.backend.generate.side_effect=[self.draft("A placa é vermelha."),'{"supported":false}']
+        self.backend.generate.side_effect=[self.draft("A placa é vermelha."),'{"supported":false}','{"queries":[],"keep":[]}',self.draft("A placa é vermelha."),'{"supported":false}']
         result=self.ask()
         self.assertEqual(result.status,"extractive")
         self.assertNotIn("vermelha",result.answer)
-        self.assertIn("12 conectores",result.answer)
+        self.assertTrue(any("12 conectores" in src["text"] for src in result.sources))
+        self.assertNotIn("12 conectores",result.answer)
 
     def test_verifier_malformed_or_integer_is_not_approval(self):
         for invalid in ('{"supported":1}',"ok",'{"supported":true,"extra":"yes"}'):
             with self.subTest(invalid=invalid):
-                self.backend.generate.side_effect=[self.draft("A placa é azul."),invalid]
+                self.backend.generate.side_effect=[self.draft("A placa é azul."),invalid,'{"queries":[],"keep":[]}',self.draft("A placa é azul."),invalid]
                 self.assertEqual(self.ask().status,"extractive")
 
     def test_fake_citation_or_empty_sources_rejected(self):
