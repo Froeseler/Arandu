@@ -57,13 +57,15 @@ function renderDetail(data){
  $("index-info").textContent=index.passages===null?tr("Recuperação lexical"):index.passages+tr(" fragmentos indexados");
  $("example-count").textContent=examples.length;const train=examples.filter(x=>x.split==="train").length;$("example-split").textContent=train+tr(" treino / ")+(examples.length-train)+tr(" validação");
  const pdfs=index.pdf_summary||[];
- $("pdf-info").textContent=pdfs.length?pdfs.reduce((n,p)=>n+p.pages,0)+tr(" páginas PDF · ")+pdfs.reduce((n,p)=>n+(p.ocr_pages||[]).length,0)+tr(" lidas por OCR · ")+pdfs.reduce((n,p)=>n+p.pages_without_text.length,0)+tr(" sem texto"):"";
+ $("pdf-info").textContent=pdfs.length?pdfs.reduce((n,p)=>n+p.pages,0)+tr(" páginas PDF · ")+pdfs.reduce((n,p)=>n+(p.ocr_pages||[]).length,0)+tr(" lidas por OCR · ")+pdfs.reduce((n,p)=>n+p.pages_without_text.length,0)+tr(" sem texto")+(pdfs.some(p=>p.structured_pages)?tr(" · páginas estruturadas: ")+pdfs.reduce((n,p)=>n+(p.structured_pages||[]).length,0):""):"";
+ $("preprocessing-form").elements.engine.value=data.preprocessing.engine;
  $("ocr-form").elements.enabled.checked=data.ocr.enabled; $("ocr-form").elements.language.value=data.ocr.language;
  $("ocr-info").textContent=data.ocr.enabled?tr("OCR ativo: ")+data.ocr.language:tr("OCR desativado (configuração da skill)");
  $("document-list").replaceChildren();if(!documents.length)$("document-list").append(el("p",tr("Nenhum documento adicionado."),"empty"));
  for(const d of documents){const row=el("div",undefined,"item"),body=el("div");body.append(el("strong",d.name),el("p",(d.bytes/1024).toFixed(1)+" KiB"));row.append(body);$("document-list").append(row);}
+ $("proposal-list").replaceChildren();
  $("example-list").replaceChildren();if(!examples.length)$("example-list").append(el("p",tr("Nenhum exemplo revisado."),"empty"));
- for(const ex of examples){const row=el("div",undefined,"item"),body=el("div"),button=el("button",tr("Remover"),"secondary");body.append(el("span",ex.split==="train"?tr("Treinamento"):tr("Validação"),"tag"),el("strong",ex.question),el("p",ex.answer));button.onclick=()=>{if(confirm(tr("Remover este exemplo do dataset ativo? Snapshots exportados não serão alterados.")))task(tr("Removendo exemplo…"),async()=>{renderDetail(await api("example_remove",{skill:selected,id:ex.id}));feedback(tr("Exemplo removido."));});};row.append(body,button);$("example-list").append(row);}
+ for(const ex of examples){const row=el("div",undefined,"item"),body=el("div"),button=el("button",tr("Remover"),"secondary");body.append(el("span",ex.split==="train"?tr("Treinamento"):tr("Validação"),"tag"),el("strong",ex.question),el("p",ex.answer));if(ex.provenance)body.append(el("small",ex.provenance.source+(ex.provenance.page?tr(" · página ")+ex.provenance.page:"")));button.onclick=()=>{if(confirm(tr("Remover este exemplo do dataset ativo? Snapshots exportados não serão alterados.")))task(tr("Removendo exemplo…"),async()=>{renderDetail(await api("example_remove",{skill:selected,id:ex.id}));feedback(tr("Exemplo removido."));});};row.append(body,button);$("example-list").append(row);}
  $("instruction-text").textContent=skill.instructions;$("instruction-text").hidden=data.editable;$("edit-form").hidden=!data.editable;const edit=$("edit-form").elements;edit.instructions.value=skill.instructions;edit.title.value=skill.title;edit.description.value=skill.description;edit.keywords.value=skill.keywords.join(", ");$("memory-toggle").textContent=memory.enabled?tr("Desativar memória"):tr("Ativar memória");
 }
 function openSkill(id){return task(tr("Carregando especialista…"),async()=>{await discardDraft();const data=await api("detail",{skill:id});selected=id;renderDetail(data);view("detail",data.skill.title);tab("knowledge");$("test-result").hidden=true;$("export-result").textContent="";$("example-form").reset();$("test-form").reset();$("upload-form").reset();});}
@@ -153,6 +155,7 @@ async function indexAndContext(sid){
 }
 $("upload-form").onsubmit=e=>{e.preventDefault();const files=[...$("upload-file").files];if(!files.length)return;task(tr("Importando documentos…"),async()=>{try{for(const f of files)await uploadFile(selected,f);e.target.reset();await indexAndContext(selected);feedback(tr("Conhecimento atualizado e conectado ao chat."));}finally{renderDetail(await api("detail",{skill:selected}));}});};
 $("reindex").onclick=()=>task(tr("Indexando acervo…"),async()=>{await indexAndContext(selected);renderDetail(await api("detail",{skill:selected}));feedback(tr("Índice e arquivo de contexto atualizados."));});
+$("preprocessing-form").onsubmit=e=>{e.preventDefault();const engine=e.target.elements.engine.value;task(tr("Salvando pré-processamento…"),async()=>{renderDetail(await api("preprocessing_settings",{skill:selected,engine}));feedback(tr("Configuração salva. Atualize o índice para aplicar."));});};
 $("ocr-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));task(tr("Salvando configuração de OCR…"),async()=>{renderDetail(await api("ocr_settings",{skill:selected,enabled:fields.enabled==="on",language:fields.language}));feedback(tr("Configuração salva. Atualize o índice para aplicar."));});};
 $("export-context").onclick=()=>task(tr("Gerando contexto…"),async()=>{const result=await api("context_export",{skill:selected});$("context-result").textContent=result.path+" · "+result.passages+tr(" fragmentos");feedback(tr("Arquivo de contexto gerado localmente."));});
 function showSources(parent,result){
@@ -164,7 +167,7 @@ function showSources(parent,result){
  for(const source of result.sources){
   const details=el("details",undefined,"source-detail");
   details.open=failed;
-  details.append(el("summary",source.id+" · "+source.source+(source.page?tr(" · página ")+source.page:"")+tr(" · linhas ")+source.first_line+"–"+source.last_line+(source.method==="ocr"?" · OCR":"")),el("pre",source.text||""));
+  details.append(el("summary",source.id+" · "+source.source+(source.page?tr(" · página ")+source.page:"")+tr(" · linhas ")+source.first_line+"–"+source.last_line+(source.method==="ocr"?" · OCR":source.method==="docling"?" · Docling":"")),el("pre",source.text||""));
   group.append(details);
  }
  parent.append(group);
@@ -183,6 +186,18 @@ $("chat-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(n
  showSources(turn,result);
  $("chat-history").append(turn);chatHistory=(chatHistory.concat(fields.prompt.slice(-2048))).slice(-4);e.target.elements.prompt.value="";feedback(tr("Consulta concluída."));
  });};
+$("generate-proposals").onclick=()=>task(tr("Preparando sugestões…"),async()=>{
+ const result=await api("example_proposals",{skill:selected}), list=$("proposal-list");list.replaceChildren();
+ if(!result.proposals.length)list.append(el("p",tr("Nenhuma nova definição sem conflito encontrada."),"empty"));
+ for(const item of result.proposals){
+  const row=el("div",undefined,"item"), body=el("div"), actions=el("div",undefined,"actions"), p=item.provenance;
+  body.append(el("strong",item.question),el("p",item.answer),el("small",p.source+(p.page?tr(" · página ")+p.page:"")+tr(" · linhas ")+p.first_line+"–"+p.last_line+" · "+p.method),el("pre",p.excerpt));
+  for(const [split,label] of [["train","Aprovar para treino"],["validation","Aprovar para validação"]]){
+   const button=el("button",tr(label),"secondary");button.onclick=()=>{if(!busy&&confirm(tr("Confirma a revisão da fonte e a ausência de dados sensíveis?")))task(tr("Salvando exemplo…"),async()=>{renderDetail(await api("example_accept",{skill:selected,rowid:item.rowid,fingerprint:p.fingerprint,split,confirm:true}));feedback(tr("Exemplo salvo localmente."));});};actions.append(button);
+  }
+  row.append(body,actions);list.append(row);
+ }
+});
 $("example-form").onsubmit=e=>{e.preventDefault();const fields=Object.fromEntries(new FormData(e.target));task(tr("Salvando exemplo…"),async()=>{renderDetail(await api("example_add",{skill:selected,...fields}));e.target.reset();feedback(tr("Exemplo salvo localmente."));});};
 $("export-dataset").onclick=()=>task(tr("Exportando snapshot…"),async()=>{const result=await api("dataset_export",{skill:selected});$("export-result").textContent=tr("Arquivos gerados em: ")+result.directory;feedback(tr("Dataset exportado. Nenhum treinamento executado."));});
 $("memory-toggle").onclick=()=>task(tr("Alterando memória…"),async()=>{await api("memory",{skill:selected,enabled:!current.memory.enabled});renderDetail(await api("detail",{skill:selected}));feedback(tr("Preferência de memória atualizada."));});
@@ -252,11 +267,11 @@ $("ui-language").onchange=()=>{
  if(busy)return;
  const edit=$("edit-form").elements;
  const values=Object.fromEntries(["title","description","keywords","instructions"].map(k=>[k,edit[k].value]));
- const ocr=$("ocr-form").elements, enabled=ocr.enabled.checked, language=ocr.language.value;
+ const ocr=$("ocr-form").elements, enabled=ocr.enabled.checked, language=ocr.language.value, engine=$("preprocessing-form").elements.engine.value;
  window.ArduI18n.change($("ui-language").value);
  const visible=["home","create","detail","chat"].find(name=>!$(name+"-view").hidden)||"home";
  if(catalog)renderCatalog();
- if(visible==="detail"&&current){renderDetail(current);for(const [k,v] of Object.entries(values))edit[k].value=v;ocr.enabled.checked=enabled;ocr.language.value=language;}
+ if(visible==="detail"&&current){renderDetail(current);for(const [k,v] of Object.entries(values))edit[k].value=v;ocr.enabled.checked=enabled;ocr.language.value=language;$("preprocessing-form").elements.engine.value=engine;}
  view(visible,visible==="detail"?current?.skill.title:({home:tr("Visão geral"),create:tr("Nova Super Skill"),chat:tr("Chat com especialistas")})[visible]);
 };
 task(tr("Carregando catálogo…"),async()=>{await refreshCatalog();view("home",tr("Visão geral"));});

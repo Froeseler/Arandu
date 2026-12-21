@@ -15,6 +15,7 @@ import webbrowser
 
 from core import __version__, knowledge, memory, rag, skill_manager, ocr
 from skills.training import trainer, dataset
+from skills.preprocessing import pipeline
 from . import profile
 from core.catalog import load_skills, load_models
 from core.orchestrator import Orchestrator
@@ -118,7 +119,7 @@ def detail(root,sid):
     editable=under(root.resolve(),local/".local.json").is_file()
     return {"skill":asdict(skill),"editable":editable,"documents":_documents(root,sid),
             "index":knowledge.index_status(root,sid),"ocr":asdict(ocr.settings(root,sid)),"memory":memory.status(root,sid),
-            "examples":dataset._examples(root,sid)}
+            "examples":dataset._examples(root,sid),"preprocessing":asdict(pipeline.settings(root,sid))}
 
 def dispatch(root,data,*,documents=()):
     if not isinstance(data,dict):
@@ -182,6 +183,9 @@ def dispatch(root,data,*,documents=()):
     if action=="upload": return _upload(root,sid,data)
     if action=="index": return knowledge.rebuild(root,sid)
     if action=="context_export": return export_context(root,sid)
+    if action=="preprocessing_settings":
+        pipeline.configure(root,sid,data.get("engine"))
+        return detail(root,sid)
     if action=="ocr_settings":
         if type(data.get("enabled")) is not bool: raise ValueError("Estado OCR inválido.")
         language=data.get("language","por+eng")
@@ -198,6 +202,8 @@ def dispatch(root,data,*,documents=()):
     if action=="memory":
         if type(data.get("enabled")) is not bool: raise ValueError("Estado de memória inválido.")
         return memory.set_enabled(root,sid,data["enabled"])
+    if action=="example_proposals": return {"proposals":dataset.proposals(root,sid)}
+    if action=="example_accept": dataset.accept_proposal(root,sid,data); return detail(root,sid)
     if action=="example_add": dataset._change_example(root,sid,data); return detail(root,sid)
     if action=="example_remove": dataset._change_example(root,sid,data,True); return detail(root,sid)
     if action=="dataset_export": return dataset._export_dataset(root,sid)

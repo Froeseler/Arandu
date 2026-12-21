@@ -18,6 +18,7 @@ models/**/weights/
 skills/*
 !skills/interface/
 !skills/training/
+!skills/preprocessing/
 skills/interface/*
 !skills/interface/manifest.toml
 !skills/interface/SKILL.md
@@ -43,3 +44,11 @@ publishers.sqlite3*
 
 # Dados antigos de compartilhamento nunca são publicados.
 shared/
+
+skills/preprocessing/*
+!skills/preprocessing/manifest.toml
+!skills/preprocessing/SKILL.md
+!skills/preprocessing/pipeline.py
+!skills/preprocessing/chunking.py
+!skills/preprocessing/worker.py
+!skills/preprocessing/requirements.txt

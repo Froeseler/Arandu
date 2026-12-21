@@ -13,7 +13,7 @@ class SuperSkillsTests(unittest.TestCase):
     def create(self,name="rescue"):
         return skill_manager.create(self.root,name,"Rescue","Local",instructions="Synthetic",keywords=["rescue"])
     def test_only_base_skills_in_distribution(self):
-        self.assertEqual({p.name for p in (ROOT/"skills").iterdir() if (p/"manifest.toml").is_file()},{"interface","training"})
+        self.assertEqual({p.name for p in (ROOT/"skills").iterdir() if (p/"manifest.toml").is_file()},{"interface","training","preprocessing"})
     def test_flat_create_and_archive(self):
         out=self.create()
         p=self.root/"skills/rescue"
@@ -30,9 +30,9 @@ class SuperSkillsTests(unittest.TestCase):
         self.assertTrue((Path(result["archive"])/"state/memory.sqlite3").is_file())
         self.assertFalse(p.exists())
     def test_base_and_reserved_protected(self):
-        for name in ("interface","training","installed","specialists","../bad","con","auto"):
+        for name in ("interface","training","preprocessing","installed","specialists","../bad","con","auto"):
             with self.subTest(name=name),self.assertRaises(ValueError): self.create(name)
-        for name in ("interface","training"):
+        for name in ("interface","training","preprocessing"):
             with self.assertRaises(ValueError): skill_manager.uninstall(self.root,name,confirmed=True)
             with self.assertRaises(ValueError): skill_manager.set_active(self.root,name,False)
     def test_catalog_never_descends_into_resources(self):

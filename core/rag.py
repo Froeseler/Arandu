@@ -39,6 +39,8 @@ def direct_definition(root, skill_id, acronym, context=''):
             message = "Pelo contexto da conversa, a definição mais compatível é: " + lines[selected]
             if sources[selected]["method"] == "ocr":
                 message += " (Texto obtido por OCR; confira o documento.)"
+            elif sources[selected]["method"] == "docling":
+                message += " (Extração Docling; confira o documento.)"
             return RagResult(message, "acronym_contextual", sources, glossary)
         message = "O acervo possui definições diferentes; não é possível escolher automaticamente uma delas.\n" + "\n".join(lines)
         if data["truncated"]:
@@ -46,7 +48,7 @@ def direct_definition(root, skill_id, acronym, context=''):
         return RagResult(message, "acronym_conflict", sources, glossary)
     if sources[0]["method"] == "ocr":
         return RagResult(lines[0] + " (Texto obtido por OCR; confira o documento.)", "acronym_defined_ocr", sources, glossary)
-    return RagResult(lines[0], "acronym_defined", sources, glossary)
+    return RagResult(lines[0] + (" (Extração Docling; confira o documento.)" if sources[0]["method"]=="docling" else ""), "acronym_defined", sources, glossary)
 
 def select_ids(raw, allowed):
     """Protocolo fechado. Nenhuma prosa, afirmação ou expansão redigida pelo modelo é aceita."""
@@ -90,7 +92,7 @@ def glossary_view(root,skill_id,prompt,sources,passages):
                 source_id=f"F{len(sources)+1}"
                 sources.append(_definition_source(definition,source_id))
                 selected.append({"expansion":definition["expansion"],"reference":source_id})
-                label=" (OCR; confira o original)" if definition["method"]=="ocr" else ""
+                label=" (OCR; confira o original)" if definition["method"]=="ocr" else " (Docling; confira o original)" if definition["method"]=="docling" else ""
                 lines.append(f'{acronym} — {definition["expansion"]} [{source_id}]{label}')
             if entry["distinct_meanings"]>len(selected):
                 lines.append("Há outras definições no glossário; consulte as fontes.")
@@ -188,7 +190,7 @@ evidência suficiente, retorne {"sources":[]}. Não inclua outros campos, coment
         sections.append("Trechos documentais selecionados (transcrição, não orientação operacional):")
         for identifier in ids:
             src=allowed[identifier]
-            warning=" (OCR; confira o original)" if src["method"]=="ocr" else ""
+            warning=" (OCR; confira o original)" if src["method"]=="ocr" else " (Docling; confira o original)" if src["method"]=="docling" else ""
             sections.append(f'[{identifier}]{warning}\n{src["text"]}')
         sections.append("Leia a página e o contexto integral do documento antes de aplicar qualquer procedimento.")
         status="extractive"

@@ -1,0 +1,6 @@
+schema_version = 1
+id = "preprocessing"
+title = "Pré-processamento"
+permissions = []
+description = "Preparação local de documentos, extração estruturada e fragmentação com referência à fonte."
+manual_only = true

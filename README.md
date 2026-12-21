@@ -1,6 +1,6 @@
 # Arandu
 
-**v0.0.21 — Respostas documentais extrativas**
+**v0.0.22 — Pré-processamento e sugestões documentais**
 
 Ambiente local de inteligência artificial modular, com interface visual, recuperação de conhecimento (RAG) e treinamento de especialistas LoRA/QLoRA. O Arandu organiza cada especialista como uma **Super Skill**: instruções, conhecimento, memória, treinamento e adapter próprios, com modelos-base separados e reutilizáveis.
 
@@ -16,15 +16,17 @@ Arandu/
 ├── models/                # Manifestos e checkpoints locais
 ├── skills/
 │   ├── interface/         # Super Skill base: interface visual e comunicação
+│   ├── preprocessing/     # Super Skill base: extração e fragmentação
 │   └── training/          # Super Skill base: curadoria e treinamento
 ├── data/                  # Arquivo local, somente quando necessário
 ├── docs/
 └── tests/
 ```
 
-As duas Super Skills iniciais são:
+As três Super Skills internas são:
 
 - **interface:** servidor HTTP local, HTML/CSS/JS, importação de materiais, geração de RAG e arquivos de contexto, chat com seleção de especialistas.
+- **preprocessing:** extração estrutural opcional, fragmentação conservadora e preparação de conhecimento com referências.
 - **training:** criação assistida, curadoria de exemplos, preparação de snapshots, supervisão e execução do treinamento PEFT, avaliação e relatórios.
 
 Novos especialistas são criados diretamente em `skills/<nome>/`. Não há categorias intermediárias. Exemplo:
@@ -39,7 +41,7 @@ skills/primeiros-socorros/
 └── adapter/               # Adapters e relatórios de treino
 ```
 
-Pastas de recursos são criadas quando necessárias. Cada Super Skill é declarativa, salvo os dois módulos internos confiáveis, que o programa importa por caminhos fixos. O catálogo não executa código de especialistas criados localmente nem procura manifestos dentro de recursos.
+Pastas de recursos são criadas quando necessárias. Cada Super Skill é declarativa, salvo os três módulos internos confiáveis, que o programa importa por caminhos fixos. O catálogo não executa código de especialistas criados localmente nem procura manifestos dentro de recursos.
 
 ## Executar
 
@@ -78,7 +80,38 @@ A busca textual funciona sem embeddings. Para habilitar busca híbrida, instale 
 uv run python main.py rag chat --model qwen --skill auto
 ```
 
-O comando `ask` sem RAG permanece disponível para consultas gerais; use o chat ou `rag ask --skill auto` para consultas fundamentadas. Memória persistente opt-in, isolada por especialista. A Super Skill training é usada somente quando explicitamente selecionada. RAG especializa pelo conhecimento em tempo de consulta; não modifica os pesos do modelo. Dados e instruções locais não são enviados para serviços externos pelo Arandu.
+O comando `ask` sem RAG permanece disponível para consultas gerais; use o chat ou `rag ask --skill auto` para consultas fundamentadas. Memória persistente opt-in, isolada por especialista. As Super Skills training e preprocessing são excluídas do roteamento automático. RAG especializa pelo conhecimento em tempo de consulta; não modifica os pesos do modelo. Dados e instruções locais não são enviados para serviços externos pelo Arandu.
+
+## Super Skill de pré-processamento
+
+No especialista, abra **Conhecimento → Motor de pré-processamento**. O modo **Leve** é o padrão e não exige novas dependências. A fragmentação mantém página e linhas extraídas, evita unir títulos Markdown distintos e prefere finais de frases quando divide linhas extensas. A extração de siglas também reconhece tabelas Markdown simples de duas colunas quando o significado é compatível com a sigla. Não é fragmentação por embeddings ou por tokens.
+
+O modo **Estruturado — Docling** é opcional, utiliza CPU em subprocessos por lotes de até 16 páginas (timeout de 15 minutos por lote), analisa a organização visual e tabelas de PDFs com texto. O OCR seletivo existente continua sendo usado para páginas sem texto útil e páginas mistas candidatas; não é OCR estrutural de tabelas digitalizadas. Quando o resultado estruturado é vazio, mantém o texto nativo; falhas do worker não publicam um índice parcial. A indicação Docling nas fontes sinaliza Markdown extraído, não transcrição perfeita. Confira o PDF original. A indexação pode ser mais lenta que o modo leve, pois os modelos são carregados por lote.
+
+Instalação opcional no Windows (Git Bash), com internet **somente nesta preparação**:
+
+```bash
+uv venv --python 3.11 skills/preprocessing/.venv
+uv pip install --python skills/preprocessing/.venv -r skills/preprocessing/requirements.txt
+skills/preprocessing/.venv/Scripts/docling-tools.exe models download --output-dir skills/preprocessing/models
+```
+
+Linux/macOS: os dois primeiros comandos são iguais; execute o último com `skills/preprocessing/.venv/bin/docling-tools` no lugar de `Scripts/docling-tools.exe`. O Docling e seus modelos ficam separados das dependências do Studio e do treinamento, fora do Git. A versão principal está fixada, mas as dependências transitivas desse ambiente opcional não estão no uv.lock do Arandu. O modo estruturado deve ser validado com seus PDFs reais; a suíte padrão testa o contrato por conversões simuladas, sem baixar modelos.
+
+Selecione o modo no Studio e clique em **Atualizar índice**; alternativamente:
+
+```bash
+uv run python main.py preprocess --skill primeiros-socorros --engine docling
+uv run python main.py rag index --skill primeiros-socorros
+```
+
+Trocar o motor invalida o índice e os embeddings antigos. Para forçar nova extração após alterar manualmente o ambiente/modelos Docling, troque para native e reconstrua antes de voltar a docling. O número de páginas não tem teto fixo, mas processamento, memória e disco são limitados pelo hardware. PDFs não confiáveis não estão isolados em sandbox. O worker usa artefatos locais, flags offline e serviços remotos desativados; não é uma barreira de rede do sistema operacional.
+
+### Sugestões para LoRA/QLoRA
+
+Na aba **Treinamento → Gerar sugestões**, são propostos até 30 pares pergunta/resposta de definições explícitas de siglas, sem usar LLM para inventar significados. Siglas com expansões conflitantes e perguntas já presentes são omitidas. Confira a página, trecho e método de extração, remova dados sensíveis e aprove individualmente para treino ou validação. A origem (documento, hash, trecho, página e fingerprint do índice) fica registrada no exemplo e no JSONL; só as mensagens entram no treinamento. O acervo alterado invalida sugestões abertas e bloqueia nova exportação de exemplos documentais antigos até que sejam removidos/revisados. Snapshots já exportados não são apagados ou atualizados automaticamente. Mantenha treino e avaliação independentes por assunto/documento; a divisão manual não garante independência.
+
+Ainda não há geração de perguntas abertas ou casos complexos, OCR estrutural de imagens, GLiNER, reranker cross-encoder, grafo de conhecimento, nem validação real de treinamento/inferência de adapters nesta versão. As sugestões não são certificação da veracidade do material.
 
 ## Idioma da interface e edição de especialistas
 
