@@ -114,29 +114,28 @@ class KnowledgeTests(unittest.TestCase):
         self.assertNotIn("inventada", result.answer)
 
     def test_retry_citations(self):
-        self.backend.generate.side_effect=["Trecho sem referência.",'{"sources":["F1"]}']
+        self.backend.generate.side_effect=["Trecho sem referência.",'{"sources":["F1"]}','{"queries":[],"keep":[]}','{"sources":["F1"]}']
         result=answer(self.app,"Explique RCP","qwen","documents",self.root)
         self.assertEqual(result.status,"extractive")
-        self.assertEqual(result.retrieval["generation_attempts"],2)
-        self.assertIn("anterior foi inválida",self.backend.generate.call_args.args[1])
+        self.assertEqual(result.retrieval["generation_attempts"],3)
+        self.assertIn("anterior foi inválida",self.backend.generate.call_args_list[1].args[1])
         self.assertNotIn("Trecho sem referência",self.backend.generate.call_args.args[2])
 
     def test_retry_fails_retains_sources(self):
-        self.backend.generate.side_effect=["Sem fonte.","Afirmação inventada [F99]"]
+        self.backend.generate.side_effect=["Sem fonte.","Afirmação inventada [F99]",'{"queries":[],"keep":[]}',"Afirmação inventada [F99]"]
         result=answer(self.app,"Explique RCP","qwen","documents",self.root)
         self.assertEqual(result.status,"invalid_selection")
         self.assertNotIn("inventada",result.answer)
         self.assertTrue(result.sources[0]["text"])
-        self.assertEqual(self.backend.generate.call_count,2)
+        self.assertEqual(self.backend.generate.call_count,4)
 
     def test_multiple_existing_ids(self):
         (self.folder/"extra.txt").write_text("RCP outro trecho.")
         self.backend.generate.return_value='{"sources":["F1","F2"]}'
         result=answer(self.app,"Explique RCP","qwen","documents",self.root)
         self.assertEqual(result.status,"extractive")
-        self.assertIn("[F1]",result.answer)
-        self.assertIn("[F2]",result.answer)
-        self.backend.generate.assert_called_once()
+        self.assertEqual({s["id"] for s in result.sources},{"F1","F2"})
+        self.assertEqual(self.backend.generate.call_count,3)
 
     def test_invalid_id_not_silently_accepted(self):
         self.backend.generate.return_value='{"sources":["F1","F99"]}'
@@ -150,7 +149,7 @@ class KnowledgeTests(unittest.TestCase):
         self.assertNotIn("Respiração e Circulação Pulsátil",result.answer)
 
     def test_extra_generated_claim_rejected(self):
-        self.backend.generate.side_effect=['{"sources":["F1"],"answer":"RCP invenção"}','{"supported":false}']
+        self.backend.generate.side_effect=['{"sources":["F1"],"answer":"RCP invenção"}','{"supported":false}','{"queries":[],"keep":[]}','{"sources":["F1"],"answer":"RCP invenção"}','{"supported":false}']
         result=answer(self.app,"Me fale sobre o RCP","qwen","documents",self.root)
         self.assertEqual(result.status,"extractive")
         self.assertNotIn("invenção",result.answer)
@@ -163,7 +162,7 @@ class KnowledgeTests(unittest.TestCase):
         self.assertIn("definição explícita não localizada",result.answer)
         self.assertEqual(result.glossary["RCP"]["status"],"unknown")
         self.assertEqual(result.glossary["DEA"]["status"],"unknown")
-        self.assertIn(result.sources[0]["text"],result.answer)
+        self.assertNotIn(result.sources[0]["text"],result.answer)
 
     def test_query_typos_and_coverage(self):
         for i in range(10):

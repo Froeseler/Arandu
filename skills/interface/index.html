@@ -46,7 +46,7 @@
  <div class="page-head"><h1>Chat com especialistas</h1><p class="subtitle">Converse sobre seus documentos. As respostas usam trechos locais e passam por uma revisão automatizada; confira as fontes originais.</p></div>
  <div class="panel"><form id="chat-form" class="form-panel">
   <div class="form-grid"><label>Especialista<select id="chat-skill" name="skill"></select></label><label>Modelo de resposta<select id="chat-model" name="model"></select></label><label>Busca<select name="retrieval"><option value="lexical">Textual (RAG)</option><option value="hybrid">Híbrida (índice vetorial opcional)</option></select></label></div>
-  <p id="remote-chat-notice" class="subtitle" hidden>API externa: exige autorização a cada pergunta. Pergunta, histórico e trechos poderão sair do computador. Não use documentos sigilosos. Pode haver cobrança.</p>
+  <p id="remote-chat-notice" class="subtitle" hidden>API externa: exige autorização a cada pergunta. Pergunta, histórico e trechos poderão sair do computador. Não use documentos sigilosos. A segunda rodada pode gerar chamadas e cobranças adicionais.</p>
   <details><summary>Configurar APIs externas</summary><p>Defina a chave e o ID do modelo no Git Bash antes de iniciar o Studio. Exemplo OpenAI (a chave digitada não aparece no terminal):</p><pre class="command-block">read -rsp 'OpenAI API key: ' OPENAI_API_KEY; export OPENAI_API_KEY; echo
 export ARANDU_OPENAI_MODEL='ID_DO_MODELO'</pre><p>Claude: ANTHROPIC_API_KEY e ARANDU_ANTHROPIC_MODEL. Gemini: GEMINI_API_KEY e ARANDU_GEMINI_MODEL. Reinicie o Studio após configurar. Não guarde chaves no Git.</p></details>
   <div id="chat-history" class="chat-history" aria-live="polite"></div>

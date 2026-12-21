@@ -1,6 +1,6 @@
 # Arandu
 
-**v0.0.25 — Capítulos, referências e perguntas revisadas**
+**v0.0.26 — Segunda rodada de recuperação e resposta documental**
 
 Ambiente local de inteligência artificial modular, com interface visual, recuperação de conhecimento (RAG) e treinamento de especialistas LoRA/QLoRA. O Arandu organiza cada especialista como uma **Super Skill**: instruções, conhecimento, memória, treinamento e adapter próprios, com modelos-base separados e reutilizáveis.
 
@@ -152,6 +152,16 @@ Na nova aba **Perguntas e respostas**, carregue a estrutura documental. O Arandu
 4. Em Referência bibliográfica, confirme os metadados do original (autor, autor de citação, título, edição, local, editora, ano). O formato básico é inspirado nas práticas das NBR 6023, 10520 e 6024. Não certifica conformidade ABNT para todos os tipos documentais. Sem metadados confirmados, cite arquivo, seção, página física e linhas; sem inventar autoria, data ou página impressa. Se o PDF mudar, a referência antiga não é usada. O JSONL de contexto também preserva seção e referência disponível.
 
 A v0.0.25 altera o esquema e o fingerprint do índice; após atualizar, reindexe o acervo, regenere context.jsonl e os embeddings opcionais. Os documentos e exemplos anteriores permanecem intactos. Sugestões vinculadas a fingerprints antigos precisam de nova revisão antes de exportar novo dataset.
+
+## Segunda rodada de recuperação documental
+
+Quando a primeira síntese não é confirmada (seleção inválida, números/siglas sem suporte, resposta vazia ou revisão negativa), o Arandu faz uma rodada adicional limitada:
+1. Uma chamada ao modelo analisa a pergunta, os trechos e o motivo da falha; propõe até três consultas curtas e IDs de fontes pertinentes.
+2. A busca lexical local pesquisa novamente no mesmo especialista, usando essas variantes, expansões confirmadas das siglas perguntadas e a consulta original. Novos fragmentos recebem espaço no contexto. A decisão do modelo é uma dica de busca, não evidência.
+3. Uma nova chamada redige uma resposta diretamente da evidência recuperada; o rascunho rejeitado não é reenviado. Outra chamada revisa as afirmações e sua pertinência à situação, população/objeto e medida original; as checagens locais continuam obrigatórias.
+4. Sem confirmação, o chat mostra uma mensagem de insuficiência, com trechos não confirmados separados nas referências. O glossário exibido concentra-se nas siglas perguntadas. Não confundir transcrição de trecho com orientação operacional.
+
+O limite é de uma rodada de recuperação por pergunta (até seis chamadas ao modelo no total, incluindo o retry de JSON e revisões). Quando as chamadas iniciais falham por transporte ou a revisão fica indisponível, não insiste na recuperação. A segunda rodada usa pesquisa lexical, inclusive se a primeira foi híbrida; não modifica arquivos, índice ou pesos. Funciona no Ollama local e nos provedores autorizados explicitamente, que podem cobrar por chamadas adicionais. A verificação é feita pelo próprio modelo, não garante correção e não substitui conferência das fontes originais. A versão 0.0.26 não exige reconstrução do índice da 0.0.25.
 
 ## Integração com agentes locais
 

@@ -2,6 +2,13 @@
 // Traduções locais da interface; não traduz conteúdo de documentos ou saídas da LLM.
 window.ArduI18n=(()=>{
  const translations={
+  "Segunda rodada concluída: resposta revisada.": "Second round complete: answer reviewed.",
+  "Segunda rodada concluída: evidência não confirmada.": "Second round complete: evidence not confirmed.",
+  " novos fragmentos": " new excerpts",
+  "Trechos não confirmados como resposta. Abra somente para conferir a fonte e a seção original.": "Excerpts not confirmed as an answer. Open only to check the original source and section.",
+  "Autoriza enviar a pergunta, histórico e trechos deste especialista para a API externa selecionada? A segunda rodada pode fazer chamadas adicionais e gerar cobrança. Não envie dados sensíveis.": "Allow sending your question, history and this specialist's excerpts to the selected external API? A second round may make additional calls and incur charges. Do not send sensitive data.",
+  "API externa: exige autorização a cada pergunta. Pergunta, histórico e trechos poderão sair do computador. Não use documentos sigilosos. A segunda rodada pode gerar chamadas e cobranças adicionais.": "External API: consent is required for each question. Questions, history and excerpts may leave your computer. Do not use confidential documents. A second round may make additional calls and incur charges.",
+
   "Perguntas e respostas": "Questions and answers",
   "Capítulos e seções": "Chapters and sections",
   "Hierarquia detectada no original. Confira títulos e páginas; trechos sem título ficam separados.": "Detected hierarchy in the original. Check headings and pages; unlabeled excerpts remain separate.",

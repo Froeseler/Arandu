@@ -74,7 +74,8 @@ class SkillMemoryTests(unittest.TestCase):
         self.backend.generate.assert_not_called()
         result=answer(self.app,"Explique RCP em detalhes","qwen","documents",self.root)
         self.assertEqual(result.memory_ids,[rec["id"]])
-        self.assertIn('"memoria"',self.backend.generate.call_args.args[2])
+        self.assertIn('"memoria"',self.backend.generate.call_args_list[0].args[2])
+        self.assertNotIn('"memoria"',self.backend.generate.call_args.args[2])
         self.assertTrue(all("outra coisa" not in src["text"] for src in result.sources))
 
     def test_private_manifest_not_loaded(self):
