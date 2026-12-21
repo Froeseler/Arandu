@@ -16,3 +16,9 @@ label:has(>input[type=checkbox]){flex-direction:row;align-items:center}label>inp
 .profile-review h3{margin:0 0 5px;font-size:16px}
 .profile-review .actions{flex-wrap:wrap}
 .profile-review .subtitle{margin-bottom:12px}
+
+.source-list{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.source-list h4{margin:0 0 8px;font-size:14px}
+.source-detail{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:7px 0;background:#f8faf7}
+.source-detail summary{cursor:pointer;color:var(--green-dark);font-size:13px;overflow-wrap:anywhere}
+.source-detail pre{font:inherit;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0 0;max-height:260px;overflow:auto}

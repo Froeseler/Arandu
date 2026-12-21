@@ -1,6 +1,6 @@
 [project]
 name = "arandu"
-version = "0.0.19"
+version = "0.0.20"
 description = "Ecossistema modular de inteligência artificial local"
 requires-python = ">=3.11"
 dependencies = [

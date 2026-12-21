@@ -110,6 +110,42 @@ class KnowledgeTests(unittest.TestCase):
         self.assertEqual(result.status, "invalid_citations")
         self.assertNotIn("inventada", result.answer)
 
+    def test_retry_citations(self):
+        self.backend.generate.side_effect=["Trecho sem referência.","Resposta baseada no trecho. [F1]"]
+        result=answer(self.app,"Explique RCP","qwen","documents",self.root)
+        self.assertEqual(result.status,"cited_unverified")
+        self.assertEqual(result.retrieval["generation_attempts"],2)
+        self.assertIn("nova",self.backend.generate.call_args.args[1].replace("novamente","nova"))
+        self.assertNotIn("Trecho sem referência",self.backend.generate.call_args.args[2])
+
+    def test_retry_fails_retains_sources(self):
+        self.backend.generate.side_effect=["Sem fonte.","Afirmação inventada [F99]"]
+        result=answer(self.app,"Explique RCP","qwen","documents",self.root)
+        self.assertEqual(result.status,"invalid_citations")
+        self.assertNotIn("inventada",result.answer)
+        self.assertTrue(result.sources[0]["text"])
+        self.assertEqual(self.backend.generate.call_count,2)
+
+    def test_grouped_citations_normalized(self):
+        (self.folder/"extra.txt").write_text("RCP outro trecho.")
+        self.backend.generate.return_value="Resposta [f1, F2]."
+        result=answer(self.app,"Explique RCP","qwen","documents",self.root)
+        self.assertEqual(result.status,"cited_unverified")
+        self.assertIn("[F1] [F2]",result.answer)
+        self.backend.generate.assert_called_once()
+
+    def test_group_invalid_not_silently_accepted(self):
+        self.backend.generate.return_value="Resposta [F1, F99]."
+        self.assertEqual(answer(self.app,"Explique RCP","qwen","documents",self.root).status,"invalid_citations")
+
+    def test_query_typos_and_coverage(self):
+        for i in range(10):
+            (self.folder/f"noise-{i}.txt").write_text("RCP tópico diferente.")
+        (self.folder/"target.txt").write_text("O ritmo do RCP para adulto consta no trecho sintético de validação.")
+        hits=retrieve(self.root,"documents","Qual o rítimo do RCP para adulto?")
+        self.assertEqual(hits[0].source,"target.txt")
+        self.assertEqual(retrieve(self.root,"documents","rítimo")[0].source,"target.txt")
+
     def test_rag_insufficient(self):
         self.index_now()
         self.backend.generate.return_value = "INSUFICIENTE"
