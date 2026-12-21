@@ -14,7 +14,7 @@ class CoreTests(unittest.TestCase):
     def setUp(self): self.root=project(self)
     def test_catalog(self):
         app = Orchestrator(self.root)
-        self.assertEqual(set(app.models), {"demo", "qwen", "llama", "laya", "bge-m3"})
+        self.assertEqual(set(app.models), {"demo", "qwen", "llama", "laya", "bge-m3", "openai", "anthropic", "gemini"})
         self.assertIn("documents", app.skills)
 
     def test_demo(self):

@@ -16,6 +16,7 @@ import webbrowser
 from core import __version__, knowledge, memory, rag, skill_manager, ocr
 from skills.training import trainer, dataset
 from skills.preprocessing import pipeline
+from core.remote import PROVIDERS, status as remote_status
 from . import profile
 from core.catalog import load_skills, load_models
 from core.orchestrator import Orchestrator
@@ -129,6 +130,9 @@ def dispatch(root,data,*,documents=()):
         skills=[{"id":s.id,"title":s.title,"description":s.description,"manual_only":s.manual_only} for s in load_skills(root/"skills").values() if not s.permissions]
         models=[{"id":m.id,"name":m.name,"backend":m.backend} for m in load_models(root/"models").values()
                 if m.kind=="llm" and m.backend in ("demo","ollama") and not m.name.lower().endswith(("-cloud",":cloud"))]
+        for model in load_models(root/"models").values():
+            if model.backend in PROVIDERS and model.kind=="llm":
+                models.append({"id":model.id,"name":model.name,"backend":model.backend,**remote_status(model.backend),"remote":True})
         return {"version":__version__,"skills":skills,"models":models}
     if action=="trainer_hardware": return trainer.hardware(root)
     if action=="design":
@@ -150,7 +154,7 @@ def dispatch(root,data,*,documents=()):
         if sid!="auto" and _skill(root,sid).manual_only: raise ValueError("Escolha um especialista de conhecimento.")
         context=data.get("context","")
         if not isinstance(context,str) or len(context)>8192: raise ValueError("Histórico inválido.")
-        return asdict(rag.answer(app,_text(data.get("prompt"),32768),_text(data.get("model"),80),sid,root,context=context,retrieval=data.get("retrieval","lexical")))
+        return asdict(rag.answer(app,_text(data.get("prompt"),32768),_text(data.get("model"),80),sid,root,context=context,retrieval=data.get("retrieval","lexical"),allow_remote=data.get("allow_remote") is True))
     sid=_text(data.get("skill"),80)
     _skill(root,sid)
     if action=="detail": return detail(root,sid)
@@ -183,6 +187,7 @@ def dispatch(root,data,*,documents=()):
     if action=="upload": return _upload(root,sid,data)
     if action=="index": return knowledge.rebuild(root,sid)
     if action=="context_export": return export_context(root,sid)
+    if action=="material_report": return knowledge.material_report(root,sid)
     if action=="preprocessing_settings":
         pipeline.configure(root,sid,data.get("engine"))
         return detail(root,sid)

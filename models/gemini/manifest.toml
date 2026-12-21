@@ -1,0 +1,5 @@
+schema_version = 1
+id = "gemini"
+name = "gemini (API)"
+kind = "llm"
+backend = "gemini"

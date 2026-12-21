@@ -96,6 +96,20 @@ def _ram():
     except (OSError,ValueError,KeyError): pass
     return None
 
+PACKAGES=("torch","transformers","peft","accelerate","bitsandbytes","safetensors")
+def dependency_versions(root):
+    versions={name:None for name in PACKAGES}
+    try:
+        python=interpreter(root)
+        script="import importlib.metadata as m,json; names="+repr(PACKAGES)+"; data={d.metadata.get('Name','').lower(): d.version for d in m.distributions()}; print(json.dumps({n:data.get(n) for n in names}))"
+        completed=subprocess.run([str(python),"-I","-c",script],capture_output=True,text=True,timeout=8,check=True)
+        data=json.loads(completed.stdout)
+        if isinstance(data,dict):
+            versions.update({name:data.get(name) for name in PACKAGES if isinstance(data.get(name),str)})
+    except (ValueError,OSError,subprocess.SubprocessError):
+        pass
+    return versions
+
 def hardware(root):
     models=[]
     for model in SUPPORTED:
@@ -106,7 +120,7 @@ def hardware(root):
         models.append({"id":model,"ready":ready,"reason":reason})
     try: interpreter(root); env=True
     except (ValueError,OSError): env=False
-    return {"environment":env,"models":models,"gpus":_gpu(),"ram":_ram(),"cpu_threads":os.cpu_count()}
+    return {"environment":env,"models":models,"gpus":_gpu(),"ram":_ram(),"cpu_threads":os.cpu_count(),"technologies":dependency_versions(root)}
 
 def validate(root,sid,data):
     skill=load_skills(root/"skills").get(sid)

@@ -1,6 +1,6 @@
 # Arandu
 
-**v0.0.23 — Especialista documental: texto e respostas naturais**
+**v0.0.24 — Treinamento guiado, organização do material e APIs opcionais**
 
 Ambiente local de inteligência artificial modular, com interface visual, recuperação de conhecimento (RAG) e treinamento de especialistas LoRA/QLoRA. O Arandu organiza cada especialista como uma **Super Skill**: instruções, conhecimento, memória, treinamento e adapter próprios, com modelos-base separados e reutilizáveis.
 
@@ -132,13 +132,46 @@ A instalação existente em .trainer-venv continua reconhecida se o novo ambient
 Coloque um checkpoint Instruct local confiável e não quantizado (safetensors, configuração e tokenizer) em models/qwen/weights ou models/llama/weights. O GGUF do Ollama não serve como checkpoint de treino. Não há download automático. O modelo-base não é alterado.
 
 Na aba treinamento do Studio:
-1. Selecione o especialista e adicione exemplos revisados de treino e validação.
-2. Gere um snapshot JSONL local.
-3. Verifique hardware, selecione checkpoint e configure LoRA/QLoRA.
-4. Acompanhe loss e progresso; compare a validação antes/depois.
-5. O adapter concluído fica em adapter/run-... dentro do especialista, junto ao report.json.
+1. Prepare e revise o material: extração de texto (Docling opcional), OCR seletivo, fragmentação, índice e contexto JSONL; confira páginas sem texto, arquivos sem fragmentos e siglas conflitantes.
+2. Adicione ou aprove exemplos revisados; separe treino de validação.
+3. Gere um snapshot JSONL local.
+4. Confira as tecnologias e versões detectadas (PyTorch, Transformers, PEFT, Accelerate, bitsandbytes, safetensors), hardware e checkpoint; configure LoRA/QLoRA e acompanhe loss e progresso.
+5. Compare a validação antes/depois. O adapter concluído fica em adapter/run-... dentro do especialista, junto ao report.json.
+
+A busca documental acrescenta até dois fragmentos adjacentes do mesmo documento aos melhores resultados (sem atravessar lacunas de página), quando há espaço no limite de contexto. A síntese deve responder diretamente, organizar o contexto, separar condições/exceções e manter referências. O relatório é diagnóstico, não uma garantia de correção semântica ou de OCR.
 
 O carregamento persistente de adapters no orquestrador ainda não está implementado. Treinamento real e compatibilidade da GPU precisam ser validados no hardware do operador.
+
+## Integração com agentes locais
+
+Execute a partir da raiz do projeto:
+
+```bash
+uv run --locked python main.py agent discover
+printf '%s' 'Qual o assunto deste documento?' | uv run --locked python main.py rag ask --skill primeiros-socorros --stdin
+```
+
+O catálogo JSON lista apenas especialistas ativos e autorizados, com ID, descrição, palavras-chave e contrato CLI. Não inclui documentos, memória ou instruções. O agente deve ter acesso local autorizado ao projeto e executar o comando com o ID desejado; a resposta JSON pode incluir trechos privados. Ainda não há servidor MCP ou acesso remoto.
+
+## APIs de LLM opcionais
+
+O modo automático continua exclusivamente no Ollama local. Para usar APIs no chat documental, escolha um especialista explicitamente e autorize cada consulta. São enviadas a pergunta, histórico e apenas os trechos/glossário necessários para a síntese e revisão, sem incluir caminhos, metadados de arquivos, memória ou instruções privadas do especialista. Os próprios trechos podem conter informações sensíveis; não use materiais sigilosos. As chamadas podem ser cobradas e ficam sujeitas às políticas do provedor. Não há fallback automático para a nuvem.
+
+| Provedor | Chave no ambiente | Modelo no ambiente |
+|---|---|---|
+| OpenAI | OPENAI_API_KEY | ARANDU_OPENAI_MODEL |
+| Anthropic Claude | ANTHROPIC_API_KEY | ARANDU_ANTHROPIC_MODEL |
+| Google Gemini | GEMINI_API_KEY | ARANDU_GEMINI_MODEL |
+
+Exemplo no Git Bash (substitua ID_DO_MODELO por um identificador habilitado na sua conta, compatível com a API de texto):
+
+```bash
+read -rsp 'OpenAI API key: ' OPENAI_API_KEY; export OPENAI_API_KEY; echo
+export ARANDU_OPENAI_MODEL='ID_DO_MODELO'
+uv run --locked python main.py rag ask 'Qual o assunto do documento?' --skill primeiros-socorros --model openai --allow-remote
+```
+
+Inicie o Studio na mesma janela para habilitar o provedor no seletor. Use `anthropic` ou `gemini` para os demais. O catálogo só informa se chave e modelo estão configurados, não valida credenciais. As APIs são de inferência, não treinamento LoRA. Nenhuma chave deve entrar no Git.
 
 ## Atualização da v0.0.16
 

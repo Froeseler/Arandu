@@ -292,6 +292,55 @@ def retrieve(root: Path, skill: str, query: str, limit: int = 4) -> list[Passage
             db.close()
 
 
+def add_adjacent_context(root, skill, passages, maximum=6):
+    """Complementa trechos recuperados com vizinhos imediatos do mesmo documento.
+    Não muda o ranking principal e não atravessa lacunas de página.
+    """
+    result=list(passages)
+    if not result or len(result)>=maximum:
+        return result
+    _,index=knowledge_paths(root,skill)
+    with closing(sqlite3.connect(index.resolve().as_uri()+"?mode=ro",uri=True)) as db:
+        for hit in passages[:2]:
+            bounds=db.execute("SELECT first_row,last_row FROM documents WHERE source=?",(hit.source,)).fetchone()
+            if not bounds: continue
+            match=db.execute("""SELECT rowid FROM passages WHERE rowid BETWEEN ? AND ? AND
+                page IS ? AND first_line=? AND last_line=? AND body=? ORDER BY rowid LIMIT 1""",
+                (*bounds,hit.page,hit.first_line,hit.last_line,hit.text)).fetchone()
+            if not match: continue
+            for rowid in (match[0]-1,match[0]+1):
+                if not bounds[0]<=rowid<=bounds[1]: continue
+                row=db.execute("SELECT source,first_line,last_line,body,page,method FROM passages WHERE rowid=?",(rowid,)).fetchone()
+                if not row or row[0]!=hit.source: continue
+                a,b,c,d,e,f=row
+                page=int(e) if e is not None else None
+                if (page is None)!=(hit.page is None) or (page is not None and abs(page-hit.page)>1): continue
+                candidate=Passage(str(a),int(b),int(c),str(d),page,str(f))
+                if candidate not in result:
+                    result.append(candidate)
+                if len(result)>=maximum: return result
+    return result
+
+def material_report(root, skill):
+    """Diagnóstico do texto indexado: cobertura documental, lacunas e conflitos de siglas."""
+    info=ensure_index(root,skill)
+    _,index=knowledge_paths(root,skill)
+    with closing(sqlite3.connect(index.resolve().as_uri()+"?mode=ro",uri=True)) as db:
+        files=[]
+        for source,summary,first,last,definitions in db.execute(
+            "SELECT source,summary,first_row,last_row,definitions FROM documents ORDER BY source"):
+            pdf=json.loads(summary)
+            files.append({"source":source,"fragments":max(0,last-first+1),"definitions":definitions,
+                "pages":pdf["pages"] if pdf else None,
+                "pages_without_text":pdf["pages_without_text"] if pdf else [],
+                "ocr_pages":len(pdf.get("ocr_pages",[])) if pdf else 0})
+        conflicts=db.execute("SELECT acronym FROM terminology GROUP BY acronym HAVING count(DISTINCT normalized)>1 ORDER BY acronym").fetchall()
+    return {"files":files,"fragments":info["passages"],"definitions":info["definitions"],
+            "conflict_count":len(conflicts),"conflicts":[r[0] for r in conflicts[:50]],
+            "empty_files":sum(not f["fragments"] for f in files),
+            "empty_pages":sum(len(f["pages_without_text"]) for f in files)}
+
+
 def overview_passages(root: Path, skill: str, limit: int = 4) -> list[Passage]:
     """Amostra distribuída no índice para perguntas gerais de uma base escolhida."""
     if not 1<=limit<=6:
