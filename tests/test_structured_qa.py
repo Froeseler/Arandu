@@ -7,7 +7,7 @@ from test_pdf_reader import pdf_fixture
 from core import knowledge
 from core.rag import answer
 from core.orchestrator import Orchestrator
-from skills.training import qa, dataset
+from skills.preprocessing import qa, dataset
 from skills.preprocessing import references, chunking
 from skills.interface.server import export_context
 

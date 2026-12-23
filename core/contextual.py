@@ -21,7 +21,7 @@ def select_base(app, root, prompt, context, limit):
         if skill.permissions or skill.manual_only or not knowledge_paths(root, skill_id)[0].is_dir():
             continue
         passages = retrieve(root, skill_id, prompt, limit)
-        from skills.training.qa import match
+        from skills.preprocessing.qa import match
         reviewed=match(root,skill_id,prompt)
         if reviewed: passages=list(dict.fromkeys([reviewed["passage"]]+passages))[:limit]
         related = retrieve(root, skill_id, context, limit) if prior else []

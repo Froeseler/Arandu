@@ -14,7 +14,7 @@ import threading
 import webbrowser
 
 from core import __version__, knowledge, memory, rag, skill_manager, ocr
-from skills.training import trainer, dataset, qa
+from skills.preprocessing import dataset, qa
 from skills.preprocessing import pipeline, references
 from core.remote import PROVIDERS, status as remote_status
 from . import profile
@@ -146,13 +146,12 @@ def dispatch(root,data,*,documents=()):
             if model.backend in PROVIDERS and model.kind=="llm":
                 models.append({"id":model.id,"name":model.name,"backend":model.backend,**remote_status(model.backend),"remote":True})
         return {"version":__version__,"skills":skills,"models":models}
-    if action=="trainer_hardware": return trainer.hardware(root)
     if action=="design":
         app=Orchestrator(root)
         title=_text(data.get("title"),160)
         description=_text(data.get("description"),4096)
         prompt=json.dumps({"objetivo":"Sugira somente o texto de instruções para SKILL.md; não execute nenhuma alteração.", "nome":title,"descricao":description},ensure_ascii=False)
-        return {"suggestion":app.ask(prompt,_text(data.get("model"),80),"training")}
+        return {"suggestion":app.ask(prompt,_text(data.get("model"),80),"interface")}
     if action=="create":
         keys=data.get("keywords",[])
         if not isinstance(keys,list) or len(keys)>30:
@@ -170,11 +169,6 @@ def dispatch(root,data,*,documents=()):
     sid=_text(data.get("skill"),80)
     _skill(root,sid)
     if action=="detail": return detail(root,sid)
-    if action=="trainer_status": return trainer.manager(root).info(sid)
-    if action=="trainer_start":
-        if data.get("confirm") is not True: raise ValueError("Confirme o treinamento local.")
-        return trainer.manager(root).start(sid,data)
-    if action=="trainer_cancel": return trainer.manager(root).cancel(sid)
     if action=="edit":
         if data.get("id",sid)!=sid: raise ValueError("O identificador não pode ser alterado.")
         keys=data.get("keywords",[])
@@ -386,5 +380,4 @@ def run(root,port=0,open_browser=True):
         if open_browser: webbrowser.open(url)
         try: server.serve_forever()
         except KeyboardInterrupt: pass
-        finally: trainer.manager(root).close()
     return 0

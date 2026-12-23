@@ -23,6 +23,23 @@ class StudioTests(unittest.TestCase):
         self.call("create",id="rescue",title="Rescue",description="Synthetic test",keywords=["rescue"],instructions="Synthetic instructions.")
     def call(self,action,**fields):
         return studio.dispatch(self.root,{"action":action,**fields})
+    def test_training_retired_but_curated_data_preserved(self):
+        legacy=self.root/"skills"/"training"
+        legacy.mkdir()
+        (legacy/"manifest.toml").write_text('schema_version=1\nid="training"\ntitle="Legacy"\n')
+        (legacy/"SKILL.md").write_text("Legacy reference")
+        (legacy/"private-marker.txt").write_text("Synthetic private data")
+        self.assertNotIn("training",[s["id"] for s in self.call("catalog")["skills"]])
+        for action in ("trainer_start", "trainer_status", "trainer_cancel", "trainer_hardware"):
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                self.call(action,skill="rescue",confirm=True)
+        self.call("example_add",skill="rescue",split="train",question="Synthetic question",answer="Synthetic answer")
+        self.assertEqual(self.call("detail",skill="rescue")["examples"][0]["answer"],"Synthetic answer")
+        self.assertTrue((self.root/"skills/rescue/state/training.sqlite3").is_file())
+        self.assertEqual((legacy/"private-marker.txt").read_text(),"Synthetic private data")
+        html=(ROOT/"skills/interface/index.html").read_text()
+        self.assertIn('data-tab="curation"',html)
+        self.assertNotIn('id="trainer-form"',html)
     def test_create_catalog_edit_and_demo(self):
         self.assertIn("rescue",[x["id"] for x in self.call("catalog")["skills"]])
         info=self.call("detail",skill="rescue")
@@ -30,7 +47,8 @@ class StudioTests(unittest.TestCase):
         from core.routing import choose_skill
         from core.catalog import load_skills
         skills=load_skills(self.root/"skills")
-        self.assertTrue(skills["training"].manual_only)
+        self.assertNotIn("training",skills)
+        self.assertTrue(skills["preprocessing"].manual_only)
         self.assertNotEqual(choose_skill("criar skill",skills)[0].id,"training")
         self.assertEqual(info["skill"]["keywords"],("rescue",))
         self.call("instructions",skill="rescue",instructions="Revised synthetic instructions.")
