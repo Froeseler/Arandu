@@ -127,6 +127,8 @@ window.ArduI18n=(()=>{
 
   "Novo especialista": "New specialist",
   "AMBIENTE": "WORKSPACE",
+  "FERRAMENTAS": "TOOLS",
+  "Digitação": "Typing",
   "Visão geral": "Overview",
   "Chat com especialistas": "Specialist chat",
   "Ambiente local": "Local workspace",

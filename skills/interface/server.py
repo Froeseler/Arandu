@@ -27,6 +27,14 @@ ASSETS = {"i18n.js": ("i18n.js","text/javascript; charset=utf-8"),"": ("index.ht
           "studio.css": ("studio.css","text/css; charset=utf-8"),
           "studio.js": ("studio.js","text/javascript; charset=utf-8")}
 
+# Ferramentas internas: somente arquivos distribuídos, nunca caminhos de recursos descobertos.
+TOOL_ASSETS = {
+    "tools/typing/": ("tools/typing/index.html", "text/html; charset=utf-8"),
+    "tools/typing/index.html": ("tools/typing/index.html", "text/html; charset=utf-8"),
+    "tools/typing/style.css": ("tools/typing/style.css", "text/css; charset=utf-8"),
+    "tools/typing/app.js": ("tools/typing/app.js", "text/javascript; charset=utf-8"),
+}
+
 def _text(value, limit):
     if not isinstance(value,str) or not value.strip() or len(value)>limit or "\x00" in value:
         raise ValueError("Campo obrigatório ausente ou inválido.")
@@ -275,7 +283,7 @@ def make_server(root,port=0):
             self.connection.settimeout(30)
         def log_message(self,*args):
             pass # Sem logs de conteúdo, URLs ou consultas.
-        def _send(self,status,body,mime):
+        def _send(self,status,body,mime,*,tool=False):
             self.send_response(status)
             self.send_header("Content-Type",mime)
             self.send_header("Content-Length",str(len(body)))
@@ -283,7 +291,8 @@ def make_server(root,port=0):
             self.send_header("X-Content-Type-Options","nosniff")
             self.send_header("Referrer-Policy","no-referrer")
             self.send_header("X-Frame-Options","DENY")
-            self.send_header("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+            connect = "'none'" if tool else "'self'"
+            self.send_header("Content-Security-Policy",f"default-src 'none'; script-src 'self'; style-src 'self'; connect-src {connect}; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
             self.end_headers()
             try: self.wfile.write(body)
             except (BrokenPipeError,ConnectionResetError): pass
@@ -295,12 +304,16 @@ def make_server(root,port=0):
             if not self._host_ok():
                 return self._json(403,{"error":"Host inválido."})
             key=self.path.removeprefix("/")
-            if key not in ASSETS:
+            tool = key in TOOL_ASSETS
+            if key not in ASSETS and not tool:
                 return self._json(404,{"error":"Não encontrado."})
-            name,mime=ASSETS[key]
-            raw=under(root,assets/name).read_bytes()
+            name,mime=(TOOL_ASSETS if tool else ASSETS)[key]
+            try:
+                raw=under(root,assets/name).read_bytes()
+            except (ValueError,OSError):
+                return self._json(404,{"error":"Não encontrado."})
             if key=="": raw=raw.replace(b"__STUDIO_TOKEN__",token.encode("ascii"))
-            self._send(200,raw,mime)
+            self._send(200,raw,mime,tool=tool)
         def do_POST(self):
             origin=f"http://127.0.0.1:{self.server.server_port}"
             if (not self._host_ok() or self.headers.get_all("Origin")!=[origin]

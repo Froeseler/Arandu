@@ -55,3 +55,12 @@ skills/preprocessing/*
 
 !skills/preprocessing/references.py
 !skills/training/qa.py
+
+# Ferramentas estáticas distribuídas com a interface (arquivos explícitos).
+!skills/interface/tools/
+skills/interface/tools/*
+!skills/interface/tools/typing/
+skills/interface/tools/typing/*
+!skills/interface/tools/typing/index.html
+!skills/interface/tools/typing/style.css
+!skills/interface/tools/typing/app.js

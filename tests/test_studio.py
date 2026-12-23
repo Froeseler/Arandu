@@ -106,6 +106,20 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(status,200)
             self.assertIn(b'id="ui-language"',html)
             self.assertEqual(request("GET","/i18n.js")[0],200)
+            self.assertIn(b'href="/tools/typing/"',html)
+            status,tool_html,tool_headers=request("GET","/tools/typing/")
+            self.assertEqual(status,200)
+            self.assertIn(b"Arandu",tool_html)
+            self.assertNotIn(b"arandu-token",tool_html)
+            self.assertIn("connect-src 'none'",tool_headers["Content-Security-Policy"])
+            for name, mime in (("app.js","text/javascript"),("style.css","text/css"),("index.html","text/html")):
+                status,_,headers=request("GET","/tools/typing/"+name)
+                self.assertEqual(status,200)
+                self.assertIn(mime,headers["Content-Type"])
+            for path in ("/tools/typing/../server.py","/tools/typing/%2e%2e/server.py","/tools/typing/private.json"):
+                self.assertEqual(request("GET",path)[0],404)
+            self.assertEqual(request("GET","/tools/typing/",headers={"Host":"evil.test"})[0],403)
+
             self.assertIn("frame-ancestors 'none'",headers["Content-Security-Policy"])
             token=re.search(rb'name="arandu-token" content="([^"]+)"',html)[1].decode()
             self.assertNotEqual(token,"__STUDIO_TOKEN__")

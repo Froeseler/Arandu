@@ -33,3 +33,5 @@ label:has(>input[type=checkbox]){flex-direction:row;align-items:center}label>inp
 
 .fragment-text{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.6;background:#f4f7f3;border:1px solid var(--line);padding:12px;border-radius:8px;margin:8px 0;max-height:300px;overflow:auto}
 #section-list .item strong{overflow-wrap:anywhere}
+
+.tool-link{text-decoration:none;display:flex;align-items:center;box-sizing:border-box}
