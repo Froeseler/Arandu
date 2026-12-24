@@ -29,7 +29,7 @@ def _items(root: Path, *, skills=False):
     if skills:
         manifests = [d/"manifest.toml" for d in root.iterdir()
                      if d.is_dir() and not d.is_symlink() and not d.name.startswith(".")
-                     and d.name not in ("installed","specialists") and (d/"manifest.toml").is_file()] if root.is_dir() else []
+                     and d.name not in ("installed","specialists","training") and (d/"manifest.toml").is_file()] if root.is_dir() else []
     else:
         manifests = []
         for directory, folders, files in os.walk(root, followlinks=False):

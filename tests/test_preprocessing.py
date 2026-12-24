@@ -9,7 +9,7 @@ from core import knowledge, skill_manager
 from core.terminology import extract_definitions
 from skills.preprocessing import pipeline, chunking
 from skills.interface import server
-from skills.training import dataset
+from skills.preprocessing import dataset
 
 class PreprocessingTests(unittest.TestCase):
     def setUp(self):

@@ -13,7 +13,7 @@ class SuperSkillsTests(unittest.TestCase):
     def create(self,name="rescue"):
         return skill_manager.create(self.root,name,"Rescue","Local",instructions="Synthetic",keywords=["rescue"])
     def test_only_base_skills_in_distribution(self):
-        self.assertEqual({p.name for p in (ROOT/"skills").iterdir() if (p/"manifest.toml").is_file()},{"interface","training","preprocessing"})
+        self.assertEqual({p.name for p in (ROOT/"skills").iterdir() if (p/"manifest.toml").is_file()},{"interface","preprocessing"})
     def test_flat_create_and_archive(self):
         out=self.create()
         p=self.root/"skills/rescue"

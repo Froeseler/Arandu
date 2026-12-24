@@ -1,8 +1,8 @@
 # Arandu
 
-**v0.0.26 — Segunda rodada de recuperação e resposta documental**
+**Arandu — conhecimento local e modular**
 
-Ambiente local de inteligência artificial modular, com interface visual, recuperação de conhecimento (RAG) e treinamento de especialistas LoRA/QLoRA. O Arandu organiza cada especialista como uma **Super Skill**: instruções, conhecimento, memória, treinamento e adapter próprios, com modelos-base separados e reutilizáveis.
+Ambiente local de inteligência artificial modular, com interface visual, recuperação de conhecimento (RAG) e curadoria de informações para uso interno futuro. O Arandu organiza cada especialista como uma **Super Skill**: instruções, conhecimento e memória próprios, com modelos-base separados e reutilizáveis.
 
 ## Estrutura
 
@@ -16,18 +16,16 @@ Arandu/
 ├── models/                # Manifestos e checkpoints locais
 ├── skills/
 │   ├── interface/         # Super Skill base: interface visual e comunicação
-│   ├── preprocessing/     # Super Skill base: extração e fragmentação
-│   └── training/          # Super Skill base: curadoria e treinamento
+│   └── preprocessing/     # Super Skill base: extração, fragmentação e curadoria
 ├── data/                  # Arquivo local, somente quando necessário
 ├── docs/
 └── tests/
 ```
 
-As três Super Skills internas são:
+As duas Super Skills internas são:
 
 - **interface:** servidor HTTP local, HTML/CSS/JS, importação de materiais, geração de RAG e arquivos de contexto, chat com seleção de especialistas.
-- **preprocessing:** extração textual opcional, fragmentação conservadora e preparação de conhecimento com referências.
-- **training:** criação assistida, curadoria de exemplos, preparação de snapshots, supervisão e execução do treinamento PEFT, avaliação e relatórios.
+- **preprocessing:** extração textual opcional, fragmentação conservadora, preparação de conhecimento com referências e curadoria de pares pergunta/resposta.
 
 Novos especialistas são criados diretamente em `skills/<nome>/`. Não há categorias intermediárias. Exemplo:
 
@@ -41,7 +39,7 @@ skills/primeiros-socorros/
 └── adapter/               # Adapters e relatórios de treino
 ```
 
-Pastas de recursos são criadas quando necessárias. Cada Super Skill é declarativa, salvo os três módulos internos confiáveis, que o programa importa por caminhos fixos. O catálogo não executa código de especialistas criados localmente nem procura manifestos dentro de recursos.
+Pastas de recursos são criadas quando necessárias. Cada Super Skill é declarativa, salvo os dois módulos internos confiáveis, que o programa importa por caminhos fixos. O catálogo não executa código de especialistas criados localmente nem procura manifestos dentro de recursos.
 
 ## Executar
 
@@ -83,7 +81,7 @@ A busca textual funciona sem embeddings. Para habilitar busca híbrida, instale 
 uv run python main.py rag chat --model qwen --skill auto
 ```
 
-O comando `ask` sem RAG permanece disponível para consultas gerais; use o chat ou `rag ask --skill auto` para consultas fundamentadas. Memória persistente opt-in, isolada por especialista. As Super Skills training e preprocessing são excluídas do roteamento automático. RAG especializa pelo conhecimento em tempo de consulta; não modifica os pesos do modelo. Dados e instruções locais não são enviados para serviços externos pelo Arandu.
+O comando `ask` sem RAG permanece disponível para consultas gerais; use o chat ou `rag ask --skill auto` para consultas fundamentadas. Memória persistente opt-in, isolada por especialista. A Super Skill preprocessing é excluída do roteamento automático. RAG especializa pelo conhecimento em tempo de consulta; não modifica os pesos do modelo. Dados e instruções locais não são enviados para serviços externos pelo Arandu.
 
 ## Super Skill de pré-processamento
 
@@ -110,9 +108,9 @@ uv run python main.py rag index --skill primeiros-socorros
 
 A atualização para v0.0.23 invalida os índices antigos e embeddings para remover a extração estrutural anterior. Reindexe os documentos; o acervo original e datasets existentes são preservados. Exemplos documentais com fingerprint antigo precisam de nova revisão antes de exportar outro dataset. Trocar o motor também invalida o índice e os embeddings antigos. Para forçar nova extração após alterar manualmente o ambiente/modelos Docling, troque para native e reconstrua antes de voltar a docling. O número de páginas não tem teto fixo, mas processamento, memória e disco são limitados pelo hardware. PDFs não confiáveis não estão isolados em sandbox. O worker usa artefatos locais, flags offline e serviços remotos desativados; não é uma barreira de rede do sistema operacional.
 
-### Sugestões para LoRA/QLoRA
+### Curadoria de informações
 
-Na aba **Treinamento → Gerar sugestões**, são propostos até 30 pares pergunta/resposta de definições explícitas de siglas, sem usar LLM para inventar significados. Siglas com expansões conflitantes e perguntas já presentes são omitidas. Confira a página, trecho e método de extração, remova dados sensíveis e aprove individualmente para treino ou validação. A origem (documento, hash, trecho, página e fingerprint do índice) fica registrada no exemplo e no JSONL; só as mensagens entram no treinamento. O acervo alterado invalida sugestões abertas e bloqueia nova exportação de exemplos documentais antigos até que sejam removidos/revisados. Snapshots já exportados não são apagados ou atualizados automaticamente. Mantenha treino e avaliação independentes por assunto/documento; a divisão manual não garante independência.
+Na aba **Curadoria → Gerar sugestões**, são propostos até 30 pares pergunta/resposta de definições explícitas de siglas, sem usar LLM para inventar significados. Siglas com expansões conflitantes e perguntas já presentes são omitidas. Confira a página, trecho e método de extração, remova dados sensíveis e aprove individualmente para conhecimento ou validação. A origem (documento, hash, trecho, página e fingerprint do índice) fica registrada no exemplo e no JSONL; os dados podem ser exportados localmente para uso futuro. O acervo alterado invalida sugestões abertas e bloqueia nova exportação de exemplos documentais antigos até que sejam removidos/revisados. Snapshots já exportados não são apagados ou atualizados automaticamente. Mantenha conhecimento e avaliação independentes por assunto/documento; a divisão manual não garante independência.
 
 Ainda não há geração de perguntas abertas ou casos complexos, OCR estrutural de imagens, GLiNER, reranker cross-encoder, grafo de conhecimento, nem validação real de treinamento/inferência de adapters nesta versão. As sugestões não são certificação da veracidade do material.
 
@@ -120,30 +118,9 @@ Ainda não há geração de perguntas abertas ou casos complexos, OCR estrutural
 
 O seletor no cabeçalho alterna entre português e inglês; a preferência é armazenada no navegador. Textos de documentos, nomes e descrições de especialistas, resultados de OCR/LLM e mensagens do servidor continuam no idioma de origem. Em **Configuração**, especialistas criados localmente permitem editar nome, descrição, palavras-chave e instruções. O ID e os recursos existentes são preservados; os módulos internos de base são protegidos.
 
-## Treinamento local
+## Treinamento de modelos (referência futura)
 
-O ambiente de treinamento é opcional e fica dentro da Super Skill training. Instale PyTorch e dependências de acordo com seu sistema. Exemplo de configuração inicial NVIDIA CUDA 12.6 (não garante compatibilidade com toda GPU):
-
-```bash
-uv venv --python 3.11 skills/training/.venv
-uv pip install --python skills/training/.venv --index-url https://download.pytorch.org/whl/cu126 torch==2.8.0
-uv pip install --python skills/training/.venv -r skills/training/requirements.txt
-```
-
-A instalação existente em .trainer-venv continua reconhecida se o novo ambiente estiver ausente. As dependências opcionais não fazem parte do lock principal. Consulte o driver, arquitetura GPU e documentação do PyTorch/bitsandbytes. Para CPU, selecione LoRA e instale wheel CPU; QLoRA requer CUDA.
-
-Coloque um checkpoint Instruct local confiável e não quantizado (safetensors, configuração e tokenizer) em models/qwen/weights ou models/llama/weights. O GGUF do Ollama não serve como checkpoint de treino. Não há download automático. O modelo-base não é alterado.
-
-Na aba treinamento do Studio:
-1. Prepare e revise o material: extração de texto (Docling opcional), OCR seletivo, fragmentação, índice e contexto JSONL; confira páginas sem texto, arquivos sem fragmentos e siglas conflitantes.
-2. Adicione ou aprove exemplos revisados; separe treino de validação.
-3. Gere um snapshot JSONL local.
-4. Confira as tecnologias e versões detectadas (PyTorch, Transformers, PEFT, Accelerate, bitsandbytes, safetensors), hardware e checkpoint; configure LoRA/QLoRA e acompanhe loss e progresso.
-5. Compare a validação antes/depois. O adapter concluído fica em adapter/run-... dentro do especialista, junto ao report.json.
-
-A busca documental acrescenta até dois fragmentos adjacentes do mesmo documento aos melhores resultados (sem atravessar lacunas de página), quando há espaço no limite de contexto. A síntese deve responder diretamente, organizar o contexto, separar condições/exceções e manter referências. O relatório é diagnóstico, não uma garantia de correção semântica ou de OCR.
-
-O carregamento persistente de adapters no orquestrador ainda não está implementado. Treinamento real e compatibilidade da GPU precisam ser validados no hardware do operador.
+A Super Skill training e a execução LoRA/QLoRA foram retiradas do catálogo e da interface. O Arandu não inicia workers de treinamento. Os pares revisados, contexto JSONL, RAG e snapshots existentes são preservados. A aba **Curadoria** mantém os dados e sua exportação, sem treinar modelos; as chaves internas de conjunto `train` e `validation` permanecem por compatibilidade. Adapters, ambientes virtuais e pesos já existentes no disco não são removidos. Consulte [a referência histórica](docs/TRAINING_REFERENCE.md) para reavaliar a implementação interna no futuro.
 
 ## Organização por capítulos e perguntas e respostas
 
@@ -151,7 +128,7 @@ Na nova aba **Perguntas e respostas**, carregue a estrutura documental. O Arandu
 
 1. Escolha uma seção, visualize seus fragmentos e selecione a fonte de uma pergunta.
 2. Escreva pergunta/resposta ou gere uma sugestão com o Ollama local. A IA propõe um par por fragmento e revisa sua fidelidade em outra chamada. Confira e edite antes de aprovar.
-3. Aprove para treino e busca, ou para validação (excluída da busca). Cada par guarda fingerprint, arquivo, seção, página física do PDF, linhas do texto extraído, método e evidência. Pares antigos são ignorados na busca depois de mudanças no índice. Uma pergunta de treino exatamente igual pode usar a resposta humana revisada diretamente; correspondências lexicais próximas apenas ajudam a localizar o fragmento e orientar a síntese local, sem substituir a evidência original. A revisão humana é indispensável; os pares podem ser removidos.
+3. Aprove para conhecimento e busca, ou para validação (excluída da busca). Cada par guarda fingerprint, arquivo, seção, página física do PDF, linhas do texto extraído, método e evidência. Pares antigos são ignorados na busca depois de mudanças no índice. Uma pergunta de treino exatamente igual pode usar a resposta humana revisada diretamente; correspondências lexicais próximas apenas ajudam a localizar o fragmento e orientar a síntese local, sem substituir a evidência original. A revisão humana é indispensável; os pares podem ser removidos.
 4. Em Referência bibliográfica, confirme os metadados do original (autor, autor de citação, título, edição, local, editora, ano). O formato básico é inspirado nas práticas das NBR 6023, 10520 e 6024. Não certifica conformidade ABNT para todos os tipos documentais. Sem metadados confirmados, cite arquivo, seção, página física e linhas; sem inventar autoria, data ou página impressa. Se o PDF mudar, a referência antiga não é usada. O JSONL de contexto também preserva seção e referência disponível.
 
 A v0.0.25 altera o esquema e o fingerprint do índice; após atualizar, reindexe o acervo, regenere context.jsonl e os embeddings opcionais. Os documentos e exemplos anteriores permanecem intactos. Sugestões vinculadas a fingerprints antigos precisam de nova revisão antes de exportar novo dataset.
