@@ -2,6 +2,17 @@
 // Traduções locais da interface; não traduz conteúdo de documentos ou saídas da LLM.
 window.ArduI18n=(()=>{
  const translations={
+  "CURADORIA": "CURATION",
+  "CONHECIMENTO": "KNOWLEDGE",
+  "Curadoria": "Curation",
+  "Curadoria de conhecimento": "Knowledge curation",
+  "Organize pares de perguntas e respostas, preserve a origem e exporte informações revisadas para uso futuro. Nenhum modelo é treinado ou alterado aqui.": "Organize question-answer pairs, preserve their sources and export reviewed information for future use. No model is trained or modified here.",
+  "Conhecimento e busca": "Knowledge and retrieval",
+  "Aprovar para conhecimento": "Approve for knowledge",
+  " conhecimento / ": " knowledge / ",
+  "Conhecimento / validação": "Knowledge / validation",
+  "Exporte um snapshot JSONL para uso interno futuro.": "Export a JSONL snapshot for future internal use.",
+  "Conhecimento exportado localmente.": "Knowledge exported locally.",
   "Segunda rodada concluída: resposta revisada.": "Second round complete: answer reviewed.",
   "Segunda rodada concluída: evidência não confirmada.": "Second round complete: evidence not confirmed.",
   " novos fragmentos": " new excerpts",
@@ -127,6 +138,8 @@ window.ArduI18n=(()=>{
 
   "Novo especialista": "New specialist",
   "AMBIENTE": "WORKSPACE",
+  "FERRAMENTAS": "TOOLS",
+  "Digitação": "Typing",
   "Visão geral": "Overview",
   "Chat com especialistas": "Specialist chat",
   "Ambiente local": "Local workspace",

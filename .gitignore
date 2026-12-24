@@ -17,7 +17,6 @@ models/**/weights/
 # Super Skills criadas localmente são privadas por padrão.
 skills/*
 !skills/interface/
-!skills/training/
 !skills/preprocessing/
 skills/interface/*
 !skills/interface/manifest.toml
@@ -29,13 +28,6 @@ skills/interface/*
 !skills/interface/studio.css
 !skills/interface/studio.js
 !skills/interface/i18n.js
-skills/training/*
-!skills/training/manifest.toml
-!skills/training/SKILL.md
-!skills/training/dataset.py
-!skills/training/trainer.py
-!skills/training/worker.py
-!skills/training/requirements.txt
 # Arquivos históricos permanecem privados se existirem.
 *.arandu
 *.arandu.pub
@@ -54,4 +46,14 @@ skills/preprocessing/*
 !skills/preprocessing/requirements.txt
 
 !skills/preprocessing/references.py
-!skills/training/qa.py
+!skills/preprocessing/qa.py
+!skills/preprocessing/dataset.py
+
+# Ferramentas estáticas distribuídas com a interface (arquivos explícitos).
+!skills/interface/tools/
+skills/interface/tools/*
+!skills/interface/tools/typing/
+skills/interface/tools/typing/*
+!skills/interface/tools/typing/index.html
+!skills/interface/tools/typing/style.css
+!skills/interface/tools/typing/app.js

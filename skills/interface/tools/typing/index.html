@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#e9eeea"><meta name="description" content="Estude enquanto pratica digitação.">
+<title>Arandu — Digitação para aprender</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+<aside class="sidebar">
+  <a class="brand" href="#" data-view="practice"><span class="brand-icon">A<span>.</span></span><span>arandu<span class="brand-dot">.</span><small>ESTÚDIO DE DIGITAÇÃO</small></span></a>
+  <div class="side-label">ESPAÇO DE ESTUDO</div>
+  <nav aria-label="Navegação">
+    <button class="nav active" data-view="practice"><span class="nav-icon">⌘</span> Praticar</button>
+    <button class="nav" data-view="library"><span class="nav-icon">▤</span> Biblioteca de textos</button>
+    <button class="nav" data-view="history"><span class="nav-icon">▥</span> Meu progresso</button>
+  </nav>
+  <div class="side-bottom">
+    <a class="nav" href="/" aria-label="Voltar ao Arandu Studio"><span class="nav-icon" aria-hidden="true">⌂</span> Arandu Studio</a>
+
+    <button class="nav" id="theme"><span class="nav-icon" aria-hidden="true">☾</span><span id="themeLabel">Tema escuro</span></button>
+    <button class="nav" id="help"><span class="nav-icon">?</span> Como praticar</button>
+    <div class="footer-side">Arandu · Português (Brasil)</div>
+  </div>
+</aside>
+<main>
+<header class="topbar"><span class="breadcrumb"><span class="mark"></span> Estúdio <span class="slash">/</span> <strong id="crumb">Praticar</strong></span><button class="button secondary compact" id="newText"><span class="plus">＋</span> Adicionar texto</button></header>
+<section id="practice" class="view">
+  <div class="intro"><div><h1>Escreva. <em>Aprenda.</em></h1><p>Transforme seu conteúdo de estudo em prática de digitação.</p></div><div class="streak"><div><b id="sessionCount">0 práticas</b><small>concluídas no dispositivo</small></div></div></div>
+  <div class="workbench">
+    <div class="controls"><div class="select-wrap"><small>CONTEÚDO</small><select id="lesson" aria-label="Texto para praticar"></select></div><div class="control-line"></div><div class="mode-wrap"><small>MODO DE PRÁTICA</small><div class="segments" aria-label="Modo de prática"><button data-mode="text" class="chosen">Texto completo</button><button data-mode="time">Tempo</button></div></div><div id="durationWrap" hidden><small>DURAÇÃO</small><div class="segments duration"><button data-sec="15">15s</button><button data-sec="30">30s</button><button data-sec="60" class="chosen">60s</button><button data-sec="120">120s</button></div></div></div>
+    <div class="lesson-top"><div><span class="pill" id="subjectPill">CIÊNCIAS</span><h2 id="lessonTitle">O ciclo da água</h2><span class="muted" id="lessonMeta"></span></div><button class="iconbtn" id="editCurrent" title="Editar texto" aria-label="Editar texto">✎</button></div>
+    <div class="stats"><div><span>VELOCIDADE</span><strong id="wpm">0<small> PPM</small></strong></div><div><span>PRECISÃO</span><strong id="accuracy">100<small>%</small></strong></div><div><span>TEMPO</span><strong id="clock">00:00</strong></div><div><span>PROGRESSO</span><strong id="progress">0<small>%</small></strong></div></div>
+    <div class="progress-track"><div id="progressBar"></div></div>
+    <div class="typing-box" id="typingBox">
+      <div class="typing-head"><span><span class="live-dot"></span> <span id="typingStatus">PRONTO PARA COMEÇAR</span></span><span id="charCount">0 / 0</span></div>
+      <div class="typing-area" id="typingArea"><div id="target"></div><textarea id="typeInput" aria-label="Digite o texto da atividade aqui" aria-describedby="target" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" rows="1"></textarea></div>
+      <div class="typing-foot"><span id="hint">Clique no texto e comece a digitar.</span><span class="shortcut"><kbd>Esc</kbd> reiniciar</span></div>
+    </div>
+    <div class="actions"><button class="button secondary" id="reset">↻ &nbsp; Reiniciar</button><button class="button primary" id="start">Começar prática <span>⌨</span></button></div>
+    <div id="result" hidden class="result"><div><small>PRÁTICA CONCLUÍDA</small><h2 id="resultTitle">Muito bem!</h2><p id="resultSummary"></p></div><button class="button secondary" id="nextLesson">Próximo texto</button></div>
+  </div>
+  <div class="keyboard-section"><div class="keyboard-header"><div><h3>Teclado de apoio</h3><p>A tecla destacada indica o próximo caractere.</p></div><button class="toggle-button" id="toggleKeyboard" aria-expanded="true">Ocultar teclado <span>⌃</span></button></div><div id="keyboard"></div></div>
+  <div class="bottom-note"><span>PPM = palavras por minuto (5 caracteres)</span><span>Seus resultados ficam neste navegador.</span></div>
+</section>
+<section id="library" class="view" hidden><div class="intro"><div><div class="eyebrow"><span></span> SEUS MATERIAIS</div><h1>Biblioteca de <em>textos.</em></h1><p>Escolha uma matéria ou transforme qualquer texto em uma atividade.</p></div><button class="button primary" id="libraryAdd">＋ Novo texto</button></div><div class="filter-line"><input class="field" id="search" placeholder="Buscar por texto ou matéria…" aria-label="Buscar textos"><select class="field" id="subjectFilter" aria-label="Filtrar matéria"><option value="">Todas as matérias</option></select></div><div class="library-grid" id="libraryGrid"></div></section>
+<section id="history" class="view" hidden><div class="intro"><div><div class="eyebrow"><span></span> EVOLUÇÃO</div><h1>Meu <em>progresso.</em></h1><p>Acompanhe sua velocidade, precisão e frequência de estudo.</p></div><button class="button secondary" id="export">Exportar CSV</button></div><div class="history-metrics" id="historyMetrics"></div><div class="history-card"><h2>Histórico de práticas</h2><div id="historyList"></div></div></section>
+</main>
+</div>
+<dialog id="textDialog"><form id="textForm"><div class="dialog-head"><div><div class="eyebrow"><span></span> MATERIAL DE ESTUDO</div><h2 id="dialogTitle">Adicionar texto</h2></div><button type="button" class="iconbtn" data-close="textDialog" aria-label="Fechar">×</button></div><label>Título<input id="textTitle" class="field" placeholder="Ex.: O sistema solar" required maxlength="100"></label><label>Matéria<input id="textSubject" class="field" placeholder="Ex.: Ciências, História, Português" required maxlength="60" list="subjects"><datalist id="subjects"></datalist></label><label>Texto da atividade<textarea id="customBody" class="field" placeholder="Cole ou escreva qualquer conteúdo que queira praticar…" required rows="8"></textarea></label><p class="muted" id="bodyCount">0 caracteres</p><p class="muted">Quebras de linha e espaços consecutivos são simplificados na atividade.</p><div class="dialog-actions"><button type="button" class="button secondary" data-close="textDialog">Cancelar</button><button type="submit" class="button primary">Salvar e praticar</button></div></form></dialog>
+<dialog id="helpDialog"><div class="dialog-head"><h2>Como praticar</h2><button class="iconbtn" data-close="helpDialog" aria-label="Fechar">×</button></div><p>Escolha um texto de estudo ou adicione o seu próprio material. Clique em Começar prática e digite o texto exatamente como aparece, com espaços, acentos e pontuação.</p><p>O cronômetro começa no primeiro caractere. Use Backspace para corrigir erros. Pressione Esc para reiniciar. Em modo Tempo, pratique até o limite escolhido ou até terminar o texto.</p><p>A precisão considera todas as tentativas de digitação, inclusive erros corrigidos. A velocidade usa os caracteres corretos divididos por cinco, por minuto. Práticas concluídas ficam salvas neste navegador.</p><button class="button primary" data-close="helpDialog">Entendi</button></dialog>
+<script src="app.js"></script>
+</body></html>

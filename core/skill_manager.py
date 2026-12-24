@@ -8,8 +8,8 @@ import tomllib
 from .catalog import VALID_ID, load_skills
 from .skill_storage import folder, under
 
-BASE_SKILLS = {"interface", "training", "preprocessing"}
-RESERVED = {"auto","installed","specialists","con","prn","aux","nul","conin$","conout$","clock$",*(f"com{i}" for i in "123456789¹²³"),*(f"lpt{i}" for i in "123456789¹²³")}
+BASE_SKILLS = {"interface", "preprocessing"}
+RESERVED = {"training","auto","installed","specialists","con","prn","aux","nul","conin$","conout$","clock$",*(f"com{i}" for i in "123456789¹²³"),*(f"lpt{i}" for i in "123456789¹²³")}
 
 def validate_manifest(item):
     identifier=item.get("id")

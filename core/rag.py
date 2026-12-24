@@ -8,7 +8,7 @@ from .security import authorize
 from .remote import PROVIDERS
 from .contextual import select_base, choose_definition
 from . import hybrid, memory
-from skills.training import qa
+from skills.preprocessing import qa
 from skills.preprocessing import references
 
 @dataclass(frozen=True)

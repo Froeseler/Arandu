@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1]
 def fixture(root):
     for name in ("models","config"):
         shutil.copytree(ROOT/name,root/name,ignore=shutil.ignore_patterns("weights"),dirs_exist_ok=True)
-    for name in ("interface","training","preprocessing"):
+    for name in ("interface","preprocessing"):
         shutil.copytree(ROOT/"skills"/name,root/"skills"/name,
           ignore=shutil.ignore_patterns("knowledge","state","dataset","adapter","resources","index","memory",".disabled","__pycache__",".venv","models"),dirs_exist_ok=True)
     shutil.copytree(ROOT/"tests/fixtures/documents",root/"skills/documents",dirs_exist_ok=True)
